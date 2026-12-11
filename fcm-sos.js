@@ -2,12 +2,12 @@
 // MÓDULO WEB PUSH FCM + CARGA BAJO DEMANDA EQUIPOS Y MONITOR IA (V6.63)
 // =========================================================================
 (function () {
-  const WORKER_URL = "[https://syso-fcm-bridge.jackmich555.workers.dev](https://syso-fcm-bridge.jackmich555.workers.dev)";
+const WORKER_URL = "https://syso-fcm-bridge.jackmich555.workers.dev";
   const VAPID_KEY = "BJmOKEuskg8L3AHro8c6XoHuH45f9AHs0Rfl3VuojzF7ZR-UyoKAAySguLeVfRGU0qcBKLxSLBi_OeUkZZIMaiA";
   const FIREBASE_CFG = {
     apiKey: "AIzaSyDpWyi18A5KJdJLS9RGEK0fVmkm4DcoKqU",
     authDomain: "syso-industrial.firebaseapp.com",
-    databaseURL: "[https://syso-industrial-default-rtdb.firebaseio.com](https://syso-industrial-default-rtdb.firebaseio.com)",
+databaseURL: "https://syso-industrial-default-rtdb.firebaseio.com",
     projectId: "syso-industrial",
     storageBucket: "syso-industrial.firebasestorage.app",
     messagingSenderId: "89972723899",
@@ -65,8 +65,8 @@
 
   function cargarFirebaseSDK() {
     if (!sdkPromise) {
-      sdkPromise = cargarScript("[https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js](https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js)")
-        .then(() => cargarScript("[https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js](https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js)"));
+sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js")
+  .then(() => cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"));
     }
     return sdkPromise;
   }
