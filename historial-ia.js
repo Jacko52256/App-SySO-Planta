@@ -1,17 +1,33 @@
 // =========================================================================
-// MÓDULO HISTORIAL AGRUPADO + EDICIÓN DE REGISTROS + AUDITOR IA REAL (V6.65)
+// MÓDULO HISTORIAL AGRUPADO + EDICIÓN + CEREBRO IA AUTÓNOMO UNIFICADO (V6.66)
 // =========================================================================
 (function () {
   const FB_URL = "https://syso-industrial-default-rtdb.firebaseio.com";
-  const PALABRAS_FALLA_REGEX = /\b(obstruid[oa]|rot[oa]|danad[oa]|dañad[oa]|vencid[oa]|agotad[oa]|despresurizad[oa]|falta|faltante|sin presion|sin presión|apaga|no enciende|no funciona|fuga|pierde|perdida|pérdida|oxid[oa]|óxido|corrosi[oó]n|trabado|trabada|bloquead[oa]|ilegible|mal estado|deteriorad[oa]|floj[oa]|caid[oa]|caíd[oa]|quemad[oa])\b/i;
+  const AUTO_ON_KEY = "SySO_IA_AutoPilot_On";
+  const AUTO_LAST_TS_KEY = "SySO_IA_AutoLastTS";
+  const AUTO_LAST_SIG_KEY = "SySO_IA_AutoLastSig";
+  const ACK_SIG_KEY = "SySO_IA_AckAnomaliaSig";
+  const LAST_REPORT_KEY = "SySO_IA_UltimoReporteV666";
+
+  const PALABRAS_FALLA_BASE = [
+    "obstruido", "obstruida", "roto", "rota", "danado", "danada", "vencido", "vencida",
+    "agotado", "agotada", "despresurizado", "despresurizada", "falta", "faltante",
+    "sin presion", "apaga", "no enciende", "no funciona", "fuga", "pierde", "perdida",
+    "oxido", "corrosion", "trabado", "trabada", "bloqueado", "bloqueada", "ilegible",
+    "mal estado", "deteriorado", "deteriorada", "flojo", "floja", "caido", "caida",
+    "quemado", "quemada", "descargado", "descargada", "sin precinto", "tapado", "tapada"
+  ];
 
   window.histSeccionesAbiertas = window.histSeccionesAbiertas || {};
   window.histGruposAbiertos = window.histGruposAbiertos || {};
 
   let indiceHistorial = {};
   let modoHistorialActual = "CONTROLADOS";
-  let ultimoInformeAuditorTexto = "";
   let registroEnEdicion = null;
+  let ultimoInformeTexto = "";
+  let ultimoDiagnosticoObj = null;
+  let anomaliasMargenPorVista = {};
+  let auditoriaEnCurso = false;
 
   function escHtml(str) {
     return String(str == null ? "" : str)
@@ -20,6 +36,10 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function normTexto(str) {
+    return String(str || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   }
 
   function ordenarNat(a, b) {
@@ -36,6 +56,42 @@
     try { return typeof esUsuarioCreador === "function" && esUsuarioCreador(); } catch (e) { return false; }
   }
 
+  function obtenerPalabrasFallaTotales() {
+    const aprendidas = (typeof config !== "undefined" && config && config.iaConfig && Array.isArray(config.iaConfig.palabrasFallaAprendidas))
+      ? config.iaConfig.palabrasFallaAprendidas
+      : [];
+    const set = new Set();
+    PALABRAS_FALLA_BASE.concat(aprendidas).forEach((p) => {
+      const limpia = normTexto(p).trim();
+      if (limpia.length >= 4) set.add(limpia);
+    });
+    return Array.from(set);
+  }
+
+  function detectarContradiccionRegistro(r) {
+    if (!r) return null;
+    const vals = Object.values(r.Controles || {});
+    const esFalla = vals.includes("Falla");
+    const esRecarga = vals.includes("Recarga") || String(r.Observaciones || "").includes("[EN RECARGA]");
+    const obsRaw = String(r.Observaciones || "").trim();
+    const obsNorm = normTexto(obsRaw);
+
+    if (!esFalla && !esRecarga && obsNorm) {
+      const palabras = obtenerPalabrasFallaTotales();
+      for (let i = 0; i < palabras.length; i++) {
+        const pal = palabras[i];
+        const re = new RegExp(`(^|[^a-z0-9])${pal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`);
+        if (re.test(obsNorm)) {
+          return `Marcado OK pero la nota menciona "${obsRaw.slice(0, 40)}"`;
+        }
+      }
+    }
+    if (esFalla && !String(r.Detalle_Fallas || "").trim()) {
+      return "Marcado con Falla pero sin motivo detallado";
+    }
+    return null;
+  }
+
   function puedeEditarRegistro(r) {
     const u = usuarioActivo();
     if (!u || !r) return false;
@@ -44,22 +100,6 @@
     const esMismoDia = hoy && String(r.Fecha || "").startsWith(hoy);
     const esPropio = String(r.Inspector || "").trim().toLowerCase() === String(u.nombre || "").trim().toLowerCase();
     return !!(esMismoDia && esPropio);
-  }
-
-  function detectarContradiccionRegistro(r) {
-    if (!r) return null;
-    const vals = Object.values(r.Controles || {});
-    const esFalla = vals.includes("Falla");
-    const esRecarga = vals.includes("Recarga") || String(r.Observaciones || "").includes("[EN RECARGA]");
-    const obs = String(r.Observaciones || "").trim();
-    if (!esFalla && !esRecarga && obs && PALABRAS_FALLA_REGEX.test(obs)) {
-      const m = obs.match(PALABRAS_FALLA_REGEX);
-      return `Marcado OK pero la nota menciona "${m ? m[0] : obs}"`;
-    }
-    if (esFalla && !String(r.Detalle_Fallas || "").trim()) {
-      return "Marcado con Falla pero sin motivo detallado";
-    }
-    return null;
   }
 
   function obtenerInputBuscadorHistorial() {
@@ -88,8 +128,8 @@
         lista.parentElement.insertBefore(inp, lista);
       }
     }
-    if (inp && !inp.dataset.boundV665) {
-      inp.dataset.boundV665 = "1";
+    if (inp && !inp.dataset.boundV666) {
+      inp.dataset.boundV666 = "1";
       inp.removeAttribute("onkeyup");
       inp.removeAttribute("oninput");
       let t = null;
@@ -104,7 +144,7 @@
   }
 
   // =========================================================================
-  // 1. HISTORIAL AGRUPADO 1° SECCIÓN ➔ 2° GRUPO (CARGA BAJO DEMANDA)
+  // 1. HISTORIAL AGRUPADO 1° SECCIÓN ➔ 2° GRUPO (SIN BOTONES EXPANDIR/CONTRAER)
   // =========================================================================
   function construirTarjetasGrupoHistorial(sec, grp) {
     const bloqueSec = indiceHistorial[sec];
@@ -205,7 +245,7 @@
     }).join("");
   }
 
-  function renderHistorialAgrupadoV665() {
+  function renderHistorialAgrupadoV666() {
     if (typeof obtenerRegistrosFiltradosHistorial !== "function") return;
     const fEst = document.getElementById("filtroHistEstado") ? document.getElementById("filtroHistEstado").value : "ALL";
     const inpBusq = obtenerInputBuscadorHistorial();
@@ -253,8 +293,7 @@
       });
     } else {
       modoHistorialActual = "CONTROLADOS";
-      const ordenados = [...filtradosBase].reverse();
-      ordenados.forEach((r) => {
+      [...filtradosBase].reverse().forEach((r) => {
         if (txtBusq) {
           const hay = `${r.ID_Equipo || ""} ${r.Seccion || ""} ${r.Grupo || ""} ${r.Inspector || ""} ${r.Detalle_Fallas || ""} ${r.Observaciones || ""} ${r.Ubicacion || ""}`.toLowerCase();
           if (!hay.includes(txtBusq)) return;
@@ -283,16 +322,8 @@
       return;
     }
 
-    const abrirTodos = txtBusq.length > 0 || totalItems <= 6 || fEst === "FALLA" || fEst === "RECARGA" || fEst === "VENCIDO";
-
-    const barraTop = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;">
-        <span class="text-muted"><b>${totalItems}</b> ${modoHistorialActual === "PENDIENTES" ? "pendiente(s)" : "registro(s)"} en <b>${seccionesOrd.length}</b> sección(es)</span>
-        <div style="display:flex;gap:5px;">
-          <button type="button" class="btn-small btn-outline" style="color:var(--primary);border:1px solid var(--primary);padding:3px 8px;font-size:11px;" data-hact="expandir-todo">📂 Expandir</button>
-          <button type="button" class="btn-small btn-outline" style="color:var(--text-muted);border:1px solid var(--border);padding:3px 8px;font-size:11px;" data-hact="contraer-todo">📁 Contraer</button>
-        </div>
-      </div>`;
+    // Igual que en Equipos: solo se auto-despliega al escribir en el buscador
+    const abrirTodos = txtBusq.length > 0;
 
     const htmlSecciones = seccionesOrd.map((sec) => {
       const b = indiceHistorial[sec];
@@ -311,36 +342,18 @@
       </div>`;
     });
 
-    lista.innerHTML = barraTop + htmlSecciones.join("");
+    lista.innerHTML = htmlSecciones.join("");
   }
 
   function vincularEventosDelegadosHistorial() {
     const lista = document.getElementById("listaBitacora");
-    if (!lista || lista.dataset.delegadoV665) return;
-    lista.dataset.delegadoV665 = "1";
+    if (!lista || lista.dataset.delegadoV666) return;
+    lista.dataset.delegadoV666 = "1";
 
     lista.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-hact]");
       if (!btn || !lista.contains(btn)) return;
       const act = btn.dataset.hact;
-
-      if (act === "expandir-todo") {
-        Object.keys(indiceHistorial).forEach((sec) => {
-          window.histSeccionesAbiertas[sec] = true;
-          Object.keys(indiceHistorial[sec].grupos).forEach((g) => { window.histGruposAbiertos[`${sec}__${g}`] = true; });
-        });
-        renderHistorialAgrupadoV665();
-        return;
-      }
-
-      if (act === "contraer-todo") {
-        window.histSeccionesAbiertas = {};
-        window.histGruposAbiertos = {};
-        const inp = obtenerInputBuscadorHistorial();
-        if (inp) inp.value = "";
-        renderHistorialAgrupadoV665();
-        return;
-      }
 
       if (act === "toggle-sec") {
         const sec = btn.dataset.hsec;
@@ -402,7 +415,7 @@
   }
 
   // =========================================================================
-  // 2. MODAL DE EDICIÓN DE REGISTROS DE HISTORIAL (CON SINCRONIZACIÓN FIREBASE)
+  // 2. MODAL DE EDICIÓN DE REGISTROS DE HISTORIAL (SINCRONIZADO CON FIREBASE)
   // =========================================================================
   function asegurarModalEditarHistorial() {
     if (document.getElementById("modalEditarHistorialSySO")) return;
@@ -441,12 +454,12 @@
     const obsEl = document.getElementById("inputEditHistObs");
     if (!box || !obsEl) return;
     const selects = document.querySelectorAll("#contenedorPuntosEditHist select");
-    let hayFalla = false;
-    selects.forEach((s) => { if (s.value === "Falla") hayFalla = true; });
-    const obs = obsEl.value.trim();
-    if (!hayFalla && obs && PALABRAS_FALLA_REGEX.test(obs)) {
-      const m = obs.match(PALABRAS_FALLA_REGEX);
-      box.innerHTML = `🧠 <b>Posible contradicción detectada:</b> Todos los puntos figuran en <b>OK</b> pero la nota dice <i>"${escHtml(m ? m[0] : obs)}"</i>. Si corresponde una falla, cambia el punto afectado a <b>🚨 Con Falla</b>.`;
+    const tempCtrls = {};
+    let i = 0;
+    selects.forEach((s) => { tempCtrls[`c_${i++}`] = s.value; });
+    const contra = detectarContradiccionRegistro({ Controles: tempCtrls, Observaciones: obsEl.value.trim(), Detalle_Fallas: "x" });
+    if (contra) {
+      box.innerHTML = `🧠 <b>Posible contradicción:</b> ${escHtml(contra)}. Si corresponde una falla, cambia el punto afectado a <b>🚨 Con Falla</b>.`;
       box.classList.remove("hidden");
     } else {
       box.classList.add("hidden");
@@ -457,7 +470,7 @@
     asegurarModalEditarHistorial();
     const db = JSON.parse(localStorage.getItem(DB_KEY) || "[]");
     const idx = db.findIndex((r) => (uid && r.uid === uid) || (r.ID_Equipo === idEquipo && r.Fecha === fecha));
-    if (idx === -1) return alert("⚠️ No se encontró el registro en memoria local. Toca actualizar en la nube e intenta de nuevo.");
+    if (idx === -1) return alert("⚠️ No se encontró el registro en memoria local. Sincroniza la nube e intenta de nuevo.");
 
     const r = db[idx];
     if (!puedeEditarRegistro(r)) return alert("⛔ Solo los Administradores (o el inspector original en el mismo día) pueden editar este control.");
@@ -581,7 +594,6 @@
     if (typeof guardarLocalSeguro === "function") guardarLocalSeguro(DB_KEY, JSON.stringify(db));
     else localStorage.setItem(DB_KEY, JSON.stringify(db));
 
-    // Reconciliar estado actual de fallas y recarga usando el registro más reciente del equipo
     const regsEquipo = db.filter((x) => x.ID_Equipo === r.ID_Equipo).sort((a, b) => (a.ts || 0) - (b.ts || 0));
     const ultimoReg = regsEquipo[regsEquipo.length - 1];
     if (ultimoReg && typeof config !== "undefined" && config) {
@@ -607,14 +619,15 @@
 
     if (btn) { btn.disabled = false; btn.innerText = "💾 Guardar Cambios"; }
     cerrarModalEditarHistorial();
-    renderHistorialAgrupadoV665();
+    renderHistorialAgrupadoV666();
+    evaluarVigilanciaAutonoma(false);
     if (typeof mostrarToastGuardado === "function") mostrarToastGuardado(`✅ Control de ${r.ID_Equipo} actualizado`);
   };
 
   // =========================================================================
-  // 3. AUDITOR IA REAL CON GEMINI (DATOS + UX + RADIOGRAFÍA DE MÁRGENES)
+  // 3. CEREBRO IA UNIFICADO + VIGILANCIA AUTÓNOMA + APRENDIZAJE REAL (V6.66)
   // =========================================================================
-  function obtenerLlaveGeminiSeguraV665() {
+  function obtenerLlaveGeminiSeguraV666() {
     try {
       if (typeof obtenerLlaveGeminiDesencriptada === "function") {
         const k = obtenerLlaveGeminiDesencriptada();
@@ -630,19 +643,22 @@
     return "";
   }
 
+  function pilotoAutomaticoActivo() {
+    return localStorage.getItem(AUTO_ON_KEY) !== "false";
+  }
+
   window.ejecutarRadiografiaMargenesDOM = function () {
     const anchoVentana = window.innerWidth;
     const altoVentana = window.innerHeight;
     const hallazgos = [];
     const scrollHorizontalPx = Math.max(0, Math.round(document.documentElement.scrollWidth - anchoVentana));
     if (scrollHorizontalPx > 2) {
-      hallazgos.push(`Desborde horizontal global de la página: +${scrollHorizontalPx}px (pantalla ${anchoVentana}x${altoVentana}px)`);
+      hallazgos.push(`Desborde horizontal global (+${scrollHorizontalPx}px en ${anchoVentana}x${altoVentana})`);
     }
 
     const vistaActiva = document.querySelector(".view.active");
-    const nombreVista = vistaActiva ? vistaActiva.id : "general";
-    const selectores = ".header button, .view.active .card, .view.active button, .view.active select, .view.active input, .view.active .accordion-header, .view.active .sub-grupo-header";
-    const els = document.querySelectorAll(selectores);
+    const nombreVista = vistaActiva ? vistaActiva.id.replace("view-", "") : "general";
+    const els = document.querySelectorAll(".header button, .view.active .card, .view.active button, .view.active select, .view.active input, .view.active .accordion-header, .view.active .sub-grupo-header");
     let revisados = 0;
 
     for (let i = 0; i < els.length; i++) {
@@ -650,31 +666,29 @@
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
       revisados++;
-      const nombreEl = (el.innerText || el.placeholder || el.id || el.tagName).replace(/\s+/g, " ").trim().slice(0, 40);
+      const nom = (el.innerText || el.placeholder || el.id || el.tagName).replace(/\s+/g, " ").trim().slice(0, 38);
 
       if (rect.right > anchoVentana + 2) {
-        hallazgos.push(`Corte en borde derecho (+${Math.round(rect.right - anchoVentana)}px): [${el.tagName}] "${nombreEl}"`);
+        hallazgos.push(`[${nombreVista}] Corte borde derecho (+${Math.round(rect.right - anchoVentana)}px): "${nom}"`);
       } else if (rect.left < -2) {
-        hallazgos.push(`Desborde izquierdo (${Math.round(rect.left)}px): [${el.tagName}] "${nombreEl}"`);
+        hallazgos.push(`[${nombreVista}] Desborde izquierdo (${Math.round(rect.left)}px): "${nom}"`);
       }
 
       const cardPadre = el.closest(".card");
       if (cardPadre && el !== cardPadre) {
         const rc = cardPadre.getBoundingClientRect();
         if (rc.width > 0 && rect.right > rc.right + 3) {
-          hallazgos.push(`Elemento supera el margen de su tarjeta (+${Math.round(rect.right - rc.right)}px): "${nombreEl}"`);
+          hallazgos.push(`[${nombreVista}] Supera margen de tarjeta (+${Math.round(rect.right - rc.right)}px): "${nom}"`);
         }
       }
 
       const st = window.getComputedStyle(el);
       if ((el.tagName === "BUTTON" || el.tagName === "SELECT") && st.overflowX === "hidden" && el.scrollWidth > el.clientWidth + 6) {
-        hallazgos.push(`Texto recortado dentro de ${el.tagName} (+${el.scrollWidth - el.clientWidth}px): "${nombreEl}"`);
+        hallazgos.push(`[${nombreVista}] Texto recortado en ${el.tagName}: "${nom}"`);
       }
     }
 
-    // Detectar solapamiento entre botones vecinos
-    const barras = document.querySelectorAll(".header-actions, .view.active .action-btns");
-    barras.forEach((barra) => {
+    document.querySelectorAll(".header-actions, .view.active .action-btns").forEach((barra) => {
       const btns = Array.from(barra.querySelectorAll("button, a")).filter((b) => {
         const r = b.getBoundingClientRect();
         return r.width > 0 && r.height > 0;
@@ -685,51 +699,53 @@
           const b = btns[j].getBoundingClientRect();
           const solapa = !(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1);
           if (solapa) {
-            const na = (btns[i].innerText || btns[i].id || "Botón").replace(/\s+/g, " ").trim().slice(0, 22);
-            const nb = (btns[j].innerText || btns[j].id || "Botón").replace(/\s+/g, " ").trim().slice(0, 22);
-            hallazgos.push(`Botones encimados/solapados: "${na}" y "${nb}"`);
+            const na = (btns[i].innerText || "Botón").replace(/\s+/g, " ").trim().slice(0, 20);
+            const nb = (btns[j].innerText || "Botón").replace(/\s+/g, " ").trim().slice(0, 20);
+            hallazgos.push(`[${nombreVista}] Botones encimados: "${na}" y "${nb}"`);
           }
         }
       }
     });
 
-    return {
-      pantalla: `${anchoVentana}x${altoVentana}px`,
-      vistaActiva: nombreVista,
-      elementosRevisados: revisados,
-      scrollHorizontalPx,
-      problemas: [...new Set(hallazgos)].slice(0, 20)
-    };
+    const unicos = [...new Set(hallazgos)].slice(0, 15);
+    anomaliasMargenPorVista[nombreVista] = unicos;
+    return { pantalla: `${anchoVentana}x${altoVentana}px`, vistaActiva: nombreVista, elementosRevisados: revisados, problemas: unicos };
   };
 
-  function construirPaqueteAuditoriaReal() {
+  function recopilarAnomaliasInstantaneas() {
     const db = JSON.parse(localStorage.getItem(DB_KEY) || "[]");
     const mesActual = (document.getElementById("filtroHistMes") && document.getElementById("filtroHistMes").value)
       || (typeof obtenerFechaHoraEstandar === "function" ? obtenerFechaHoraEstandar().mesISO : "");
     const controlesMes = db.filter((r) => (typeof parsearMesDeRegistro === "function" ? parsearMesDeRegistro(r) === mesActual : true));
 
-    const contradiccionesLocales = [];
+    const anomalias = [];
     const resumenControles = controlesMes.slice(-80).map((r) => {
       const vals = Object.values(r.Controles || {});
       const estado = vals.includes("Falla") ? "FALLA" : (vals.includes("Recarga") ? "RECARGA" : "OK");
       const contra = detectarContradiccionRegistro(r);
-      if (contra) contradiccionesLocales.push(`${r.ID_Equipo} (${r.Seccion}/${r.Grupo}, Insp: ${r.Inspector}): ${contra}`);
+      if (contra) {
+        anomalias.push({ tipo: "CONTRADICCION", modulo: "Historial", detalle: `${r.ID_Equipo} (${r.Inspector}): ${contra}` });
+      }
+      if (r.Alerta_Fraude && String(r.Alerta_Fraude).includes("SÍ")) {
+        anomalias.push({ tipo: "TIEMPO_RAPIDO", modulo: "Control", detalle: `${r.ID_Equipo} controlado en <15s por ${r.Inspector}` });
+      }
       return {
-        id: r.ID_Equipo,
-        sec: r.Seccion,
-        grp: r.Grupo,
-        estado,
-        falla: r.Detalle_Fallas || "",
-        nota: r.Observaciones || "",
-        insp: r.Inspector,
-        fecha: r.Fecha,
-        fraude: r.Alerta_Fraude || "NO",
-        editado: r.EditadoPor ? `${r.EditadoPor} (${r.EditadoFecha})` : ""
+        id: r.ID_Equipo, sec: r.Seccion, grp: r.Grupo, estado,
+        falla: r.Detalle_Fallas || "", nota: r.Observaciones || "",
+        insp: r.Inspector, fecha: r.Fecha, editado: r.EditadoPor || ""
       };
     });
 
+    // Acumular problemas de márgenes detectados en cualquier pestaña visitada
+    Object.keys(anomaliasMargenPorVista).forEach((v) => {
+      (anomaliasMargenPorVista[v] || []).forEach((p) => {
+        anomalias.push({ tipo: "MARGEN_UX", modulo: v, detalle: p });
+      });
+    });
+
+    // Revisar salud de inventario y seguridad
     const idsFisicos = Object.keys((config && config.equipos) || {}).filter((id) => typeof esEquipoVirtualComunicacion !== "function" || !esEquipoVirtualComunicacion(id));
-    let sinUbicacion = 0, sinFotoRef = 0, vencidosInv = 0;
+    let vencidosInv = 0, sinUbicacion = 0, sinFotoRef = 0;
     idsFisicos.forEach((id) => {
       const eq = config.equipos[id];
       if (!eq.ubicacion || eq.ubicacion === "S/D" || eq.ubicacion === "Pendiente en terreno") sinUbicacion++;
@@ -737,77 +753,289 @@
       if (typeof verificarEquipoTieneVencidos === "function" && verificarEquipoTieneVencidos(eq).vencido) vencidosInv++;
     });
 
+    const pinesDebiles = ((config && config.usuarios) || [])
+      .filter((u) => u.activo !== false && (!u.pin || String(u.pin).length < 4 || String(u.pin) === "1234"))
+      .map((u) => u.nombre);
+
+    const perf = window._sysoPerfStatsV663 || {};
+    if (perf.ultimoRenderEquiposMs > 350) {
+      anomalias.push({ tipo: "RENDIMIENTO", modulo: "Equipos", detalle: `Render Equipos lento (${perf.ultimoRenderEquiposMs} ms)` });
+    }
+    if (perf.localStorageKB > 3000) {
+      anomalias.push({ tipo: "MEMORIA", modulo: "Sistema", detalle: `Memoria local alta (${perf.localStorageKB} KB)` });
+    }
+
+    const firma = anomalias.map((a) => `${a.tipo}:${a.detalle}`).sort().join("|");
+
     return {
-      version: "V6.65",
+      version: "V6.66",
       mesAnalizado: mesActual,
+      firmaAnomalias: firma,
+      anomaliasLocales: anomalias,
       inventario: {
         totalEquiposFisicos: idsFisicos.length,
         secciones: (config && config.secciones) || [],
         fallasActivas: Object.keys((config && config.fallas) || {}).length,
         vencidosOAgotados: vencidosInv,
         sinUbicacion,
-        sinFotoRef
+        sinFotoRef,
+        pinesDebiles
       },
       telemetriaUso: (config && config.telemetria) || {},
-      rendimiento: window._sysoPerfStatsV663 || {},
-      radiografiaMargenes: window.ejecutarRadiografiaMargenesDOM(),
-      contradiccionesDetectadasLocalmente: contradiccionesLocales,
+      rendimiento: perf,
+      memoriaPrevia: {
+        reglasAprendidas: (config && config.iaConfig && config.iaConfig.reglasAprendidas) || [],
+        palabrasFallaAprendidas: (config && config.iaConfig && config.iaConfig.palabrasFallaAprendidas) || []
+      },
       controlesDelMes: resumenControles
     };
   }
 
-  function formatearRespuestaGeminiHtml(texto) {
-    return escHtml(texto)
-      .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
-      .replace(/^###\s+(.+)$/gm, '<div style="font-weight:bold;color:var(--primary);margin-top:8px;font-size:13px;">$1</div>')
-      .replace(/^##\s+(.+)$/gm, '<div style="font-weight:bold;color:var(--primary);margin-top:10px;font-size:13.5px;">$1</div>')
-      .replace(/\n/g, "<br>");
+  function actualizarAvisoProactivoCreador(paquete) {
+    if (!esCreadorSeguro()) return;
+    const total = paquete.anomaliasLocales.length;
+    const ackSig = localStorage.getItem(ACK_SIG_KEY) || "";
+    const hayNuevas = total > 0 && paquete.firmaAnomalias !== ackSig;
+
+    // 1. Globo discreto en pestaña Ajustes
+    const tabAj = document.getElementById("tabBtnAjustes");
+    if (tabAj) {
+      let badge = document.getElementById("badgeAlertaIATab");
+      if (hayNuevas) {
+        tabAj.style.position = "relative";
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.id = "badgeAlertaIATab";
+          badge.style.cssText = "position:absolute;top:2px;right:18%;background:#6366f1;color:#fff;border:1.5px solid #fff;border-radius:10px;padding:0 5px;font-size:10px;font-weight:bold;line-height:15px;";
+          tabAj.appendChild(badge);
+        }
+        badge.textContent = `🧠${total}`;
+      } else if (badge) {
+        badge.remove();
+      }
+    }
+
+    // 2. Aviso flotante superior discreto solo para Jack Wiens cuando haya anomalías sin revisar
+    let bar = document.getElementById("bannerAlertaIAAutonoma");
+    if (hayNuevas) {
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.id = "bannerAlertaIAAutonoma";
+        bar.style.cssText = "max-width:936px;margin:8px auto 0 auto;background:linear-gradient(90deg,#4f46e5,#6366f1);color:#fff;padding:8px 12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;box-shadow:0 2px 8px rgba(79,70,229,0.3);";
+        const shell = document.querySelector(".app-shell");
+        if (shell) shell.insertBefore(bar, shell.firstChild);
+      }
+      const ejemplo = paquete.anomaliasLocales[0] ? paquete.anomaliasLocales[0].detalle : "";
+      bar.innerHTML = `
+        <div style="flex:1;min-width:190px;">
+          <b>🧠 IA detectó ${total} anomalía(s):</b> ${escHtml(ejemplo)}${total > 1 ? ` (+${total - 1} más)` : ""}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn-small btn-warning" style="color:#000;" onclick="irACerebroIAUnificado()">🔎 Ver y Copiar</button>
+          <button type="button" class="btn-small btn-dark" onclick="marcarAnomaliasIARevisadas()">✅ Revisado</button>
+        </div>`;
+    } else if (bar) {
+      bar.remove();
+    }
   }
 
-  window.ejecutarAuditoriaRealConGemini = async function (soloLocal = false) {
-    const boxRes = document.getElementById("resultadoAuditorIAGemini");
-    const btnAud = document.getElementById("btnEjecutarAuditorIAGemini");
-    if (!boxRes) return;
+  window.irACerebroIAUnificado = function () {
+    if (typeof nav === "function") nav("ajustes", document.getElementById("tabBtnAjustes"));
+    const card = document.getElementById("cardCreatorIA");
+    if (card) {
+      const acc = card.querySelector(".accordion");
+      if (acc) acc.classList.add("active");
+      unificarPanelCerebroIA();
+      renderMemoriaEvolutivaVisible();
+      setTimeout(() => card.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+    }
+  };
 
-    const paquete = construirPaqueteAuditoriaReal();
-    const rad = paquete.radiografiaMargenes;
+  window.marcarAnomaliasIARevisadas = function () {
+    const paq = recopilarAnomaliasInstantaneas();
+    localStorage.setItem(ACK_SIG_KEY, paq.firmaAnomalias);
+    actualizarAvisoProactivoCreador(paq);
+    if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("✅ Anomalías marcadas como revisadas");
+  };
+
+  window.togglePilotoAutomaticoIA = function (activo) {
+    localStorage.setItem(AUTO_ON_KEY, activo ? "true" : "false");
+    if (typeof mostrarToastGuardado === "function") {
+      mostrarToastGuardado(activo ? "🤖 Vigilancia Autónoma IA activada" : "⏸️ Vigilancia Autónoma IA pausada");
+    }
+  };
+
+  function extraerJsonSeguro(texto) {
+    try {
+      const limpio = String(texto || "").replace(/```json\s*/gi, "").replace(/```/g, "").trim();
+      const ini = limpio.indexOf("{");
+      const fin = limpio.lastIndexOf("}");
+      if (ini !== -1 && fin > ini) return JSON.parse(limpio.slice(ini, fin + 1));
+    } catch (e) {}
+    return null;
+  }
+
+  async function guardarAprendizajeEnNube(parsed, modeloUsado, paquete) {
+    if (typeof config === "undefined" || !config) return;
+    if (!config.iaConfig) config.iaConfig = {};
+    if (!Array.isArray(config.iaConfig.reglasAprendidas)) config.iaConfig.reglasAprendidas = [];
+    if (!Array.isArray(config.iaConfig.palabrasFallaAprendidas)) config.iaConfig.palabrasFallaAprendidas = [];
+    if (!Array.isArray(config.iaConfig.bitacoraAprendizaje)) config.iaConfig.bitacoraAprendizaje = [];
+
+    let huboCambio = false;
+    const fechaHoy = typeof obtenerFechaHoraEstandar === "function" ? obtenerFechaHoraEstandar().fechaHora : new Date().toLocaleString();
+
+    if (parsed && Array.isArray(parsed.nuevasPalabrasFalla)) {
+      const actuales = new Set(obtenerPalabrasFallaTotales());
+      parsed.nuevasPalabrasFalla.forEach((p) => {
+        const clean = normTexto(p).trim();
+        if (clean.length >= 4 && clean.length <= 28 && !actuales.has(clean)) {
+          config.iaConfig.palabrasFallaAprendidas.push(clean);
+          actuales.add(clean);
+          huboCambio = true;
+        }
+      });
+      if (config.iaConfig.palabrasFallaAprendidas.length > 40) {
+        config.iaConfig.palabrasFallaAprendidas = config.iaConfig.palabrasFallaAprendidas.slice(-40);
+      }
+    }
+
+    if (parsed && parsed.aprendizajeNuevo && String(parsed.aprendizajeNuevo).trim().length > 8) {
+      const regla = String(parsed.aprendizajeNuevo).trim().slice(0, 180);
+      const yaExiste = config.iaConfig.reglasAprendidas.some((r) => normTexto(r.texto || r) === normTexto(regla));
+      if (!yaExiste) {
+        config.iaConfig.reglasAprendidas.push({ fecha: fechaHoy.split(",")[0], texto: regla });
+        if (config.iaConfig.reglasAprendidas.length > 18) {
+          config.iaConfig.reglasAprendidas = config.iaConfig.reglasAprendidas.slice(-18);
+        }
+        huboCambio = true;
+      }
+    }
+
+    config.iaConfig.bitacoraAprendizaje.push({
+      fecha: fechaHoy,
+      modelo: modeloUsado,
+      anomalias: paquete.anomaliasLocales.length,
+      resumen: (parsed && parsed.resumen ? parsed.resumen : "Análisis completado").slice(0, 220)
+    });
+    if (config.iaConfig.bitacoraAprendizaje.length > 10) {
+      config.iaConfig.bitacoraAprendizaje = config.iaConfig.bitacoraAprendizaje.slice(-10);
+    }
+
+    try {
+      if (typeof guardarLocalSeguro === "function") guardarLocalSeguro(CFG_KEY, JSON.stringify(config));
+      if (typeof parchearSubnodoConfigNube === "function") {
+        await parchearSubnodoConfigNube("iaConfig", {
+          reglasAprendidas: config.iaConfig.reglasAprendidas,
+          palabrasFallaAprendidas: config.iaConfig.palabrasFallaAprendidas,
+          bitacoraAprendizaje: config.iaConfig.bitacoraAprendizaje
+        });
+      }
+    } catch (e) {}
+
+    if (huboCambio && document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
+      renderHistorialAgrupadoV666();
+    }
+    renderMemoriaEvolutivaVisible();
+  }
+
+  function renderResultadoPanelUnificado(paquete, parsed, textoBruto, modeloUsado, esAuto) {
+    const box = document.getElementById("resultadoCerebroIAUnificado");
+    if (!box) return;
+
+    const totalLoc = paquete.anomaliasLocales.length;
+    const estadoColor = parsed && parsed.estadoGeneral === "CRITICO"
+      ? "var(--danger)"
+      : (totalLoc > 0 || (parsed && parsed.estadoGeneral === "ATENCION") ? "#d97706" : "var(--success)");
+
+    let bloqueGemini = "";
+    if (parsed) {
+      const listaAnom = Array.isArray(parsed.anomalias) && parsed.anomalias.length > 0
+        ? parsed.anomalias.map((a) => `
+            <div style="border-left:4px solid ${a.gravedad === "ALTA" ? "var(--danger)" : "#f59e0b"};background:var(--card-bg);padding:6px 8px;border-radius:6px;margin-bottom:6px;font-size:12px;">
+              <b>[${escHtml(a.modulo || "App")}]</b> ${escHtml(a.problema || "")}<br>
+              <span style="color:var(--primary);">🛠️ Solución:</span> ${escHtml(a.solucionSugerida || "")}
+            </div>`).join("")
+        : '<div style="color:var(--success);font-size:12px;font-weight:bold;">✅ Gemini no encontró fallas estructurales nuevas.</div>';
+
+      const bloqueAprend = parsed.aprendizajeNuevo
+        ? `<div style="margin-top:6px;padding:6px 8px;background:rgba(99,102,241,0.1);border-radius:6px;font-size:11.5px;"><b>📚 Nuevo aprendizaje guardado:</b> ${escHtml(parsed.aprendizajeNuevo)}</div>`
+        : "";
+
+      bloqueGemini = `
+        <div style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px;">
+          <div style="font-size:12px;margin-bottom:6px;">
+            <b style="color:${estadoColor};">🧠 Diagnóstico Gemini (${escHtml(modeloUsado)}${esAuto ? " • Automático" : ""}):</b> ${escHtml(parsed.resumen || "")}
+          </div>
+          ${listaAnom}
+          ${bloqueAprend}
+        </div>`;
+    } else if (textoBruto) {
+      bloqueGemini = `<div style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px;font-size:12px;line-height:1.45;"><b>🧠 Diagnóstico Gemini (${escHtml(modeloUsado)}):</b><br>${escHtml(textoBruto).replace(/\n/g, "<br>")}</div>`;
+    }
 
     const htmlLocal = `
-      <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:9px;margin-bottom:8px;">
-        <b style="color:var(--primary);">🔎 Escaneo Instantáneo (${escHtml(paquete.mesAnalizado)} — Pantalla ${escHtml(rad.pantalla)}):</b>
-        <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.45;">
-          <li><b>Contradicciones en controles:</b> ${paquete.contradiccionesDetectadasLocalmente.length > 0 ? `<span style="color:var(--danger);font-weight:bold;">${paquete.contradiccionesDetectadasLocalmente.length} detectada(s)</span>` : '<span style="color:var(--success);font-weight:bold;">0 detectadas</span>'}</li>
-          ${paquete.contradiccionesDetectadasLocalmente.map((c) => `<li style="color:#b45309;">⚠️ ${escHtml(c)}</li>`).join("")}
-          <li><b>Márgenes y diseño (${rad.elementosRevisados} elementos):</b> ${rad.problemas.length > 0 ? `<span style="color:var(--danger);font-weight:bold;">${rad.problemas.length} problema(s)</span>` : '<span style="color:var(--success);font-weight:bold;">Sin desbordes ni cortes en esta vista</span>'}</li>
-          ${rad.problemas.map((p) => `<li style="color:var(--danger);">📐 ${escHtml(p)}</li>`).join("")}
-        </ul>
+      <div style="font-size:12px;line-height:1.45;">
+        <b>🔎 Radiografía en Vivo (${escHtml(paquete.mesAnalizado)}):</b>
+        ${paquete.inventario.totalEquiposFisicos} equipos físicos |
+        ${paquete.inventario.fallasActivas} falla(s) activa(s) |
+        ${paquete.inventario.vencidosOAgotados} venc./agot. |
+        <b style="color:${totalLoc > 0 ? "var(--danger)" : "var(--success)"};">${totalLoc} anomalía(s) detectada(s)</b>
+        ${totalLoc > 0 ? `<ul style="margin:5px 0 0 16px;padding:0;">${paquete.anomaliasLocales.slice(0, 8).map((a) => `<li style="color:#b45309;"><b>[${escHtml(a.modulo)}]</b> ${escHtml(a.detalle)}</li>`).join("")}</ul>` : ""}
       </div>`;
 
-    if (soloLocal) {
-      ultimoInformeAuditorTexto = `RADIOGRAFÍA SYSO (${paquete.mesAnalizado} - ${rad.pantalla})\nContradicciones: ${paquete.contradiccionesDetectadasLocalmente.join(" | ") || "Ninguna"}\nMárgenes: ${rad.problemas.join(" | ") || "Sin desbordes"}`;
-      boxRes.innerHTML = htmlLocal;
-      boxRes.classList.remove("hidden");
-      return;
+    box.innerHTML = `<div style="background:var(--input-bg);border:1.5px solid #6366f1;border-radius:8px;padding:10px;">${htmlLocal}${bloqueGemini}</div>`;
+    box.classList.remove("hidden");
+  }
+
+  window.ejecutarCerebroIAUnificado = async function (silencioso = false) {
+    if (auditoriaEnCurso) return;
+    auditoriaEnCurso = true;
+    const btn = document.getElementById("btnAnalizarTodoIAV666");
+    if (btn && !silencioso) {
+      btn.disabled = true;
+      btn.innerText = "⏳ Analizando app, datos y márgenes...";
     }
 
-    const apiKey = obtenerLlaveGeminiSeguraV665();
+    // 1. Ejecutar simulador base en modo silencioso si existe
+    try {
+      if (typeof ejecutarSimulacion10000Agentes5Anios === "function") {
+        ejecutarSimulacion10000Agentes5Anios(true);
+      }
+    } catch (e) {}
+
+    // 2. Radiografía de márgenes actual + recopilación de datos reales
+    window.ejecutarRadiografiaMargenesDOM();
+    const paquete = recopilarAnomaliasInstantaneas();
+    actualizarAvisoProactivoCreador(paquete);
+
+    const apiKey = obtenerLlaveGeminiSeguraV666();
     if (!apiKey) {
-      boxRes.innerHTML = htmlLocal + '<div class="alert-warning" style="margin:0;">⚠️ Guarda primero tu llave de Google AI Studio arriba para que Gemini realice el razonamiento completo.</div>';
-      boxRes.classList.remove("hidden");
+      ultimoInformeTexto = `INFORME IA LOCAL SYSO V6.66 (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
+      renderResultadoPanelUnificado(paquete, null, "", "", silencioso);
+      if (btn && !silencioso) { btn.disabled = false; btn.innerText = "🧠 Analizar Todo con IA"; }
+      auditoriaEnCurso = false;
       return;
     }
 
-    if (btnAud) { btnAud.disabled = true; btnAud.innerText = "⏳ Gemini auditando app y datos..."; }
-    boxRes.innerHTML = htmlLocal + '<div style="padding:10px;text-align:center;font-size:12px;color:var(--primary);font-weight:bold;">🧠 Consultando a Gemini en vivo sobre tus controles, telemetría y márgenes...</div>';
-    boxRes.classList.remove("hidden");
+    const prompt = `Eres el Cerebro IA autónomo de la app industrial Gestión SySO (${paquete.version}).
+Tu trabajo es pensar de forma crítica sobre los datos reales, contradicciones, márgenes visuales, fricciones de uso y memoria previa, sin repetir reglas que ya estén en memoriaPrevia.
 
-    const promptAuditor = `Eres un auditor experto en aplicaciones industriales SySO (Seguridad y Salud Ocupacional), calidad de datos y diseño UX móvil/PC.
-Analiza el siguiente JSON real de la app Gestión SySO (${paquete.version}) y responde en español, de forma directa, concreta y sin relleno:
-
-1) 🚨 Contradicciones y Errores en Registros del Mes (revisa si algún equipo marcado OK tiene nota que indica falla, obstrucción, daño, falta de detalle o anomalías de tiempo/duplicados; nombra los códigos exactos).
-2) 📐 Márgenes, Botones y Experiencia Visual (analiza la radiografía DOM recibida y advierte qué corregir).
-3) ⚙️ Fricciones Operativas y Mejoras de Flujo (analiza telemetría: controles editados/borrados, fallas revertidas, cargas manuales, QRs dañados, cobertura del mes).
-4) 🛠️ Top 3 Acciones Concretas para Mejorar la App (en orden de prioridad, listas para pedirle al desarrollador).
+Devuelve ÚNICAMENTE un JSON válido (sin texto adicional fuera del JSON) con esta estructura exacta:
+{
+  "estadoGeneral": "OK" | "ATENCION" | "CRITICO",
+  "resumen": "Resumen claro en 1 o 2 frases para el administrador Jack Wiens.",
+  "anomalias": [
+    {
+      "gravedad": "ALTA" | "MEDIA",
+      "modulo": "Control | Historial | Equipos | Ajustes | UX",
+      "problema": "Descripción exacta incluyendo códigos de equipo o elementos afectados.",
+      "solucionSugerida": "Cambio concreto recomendado para corregir o mejorar la app."
+    }
+  ],
+  "nuevasPalabrasFalla": ["palabra_en_espanol_sin_tildes"],
+  "aprendizajeNuevo": "Una regla práctica nueva aprendida del uso real de esta planta para recordar en el futuro (o cadena vacía si no hay nada nuevo)."
+}
 
 DATOS REALES DE LA APP:
 ${JSON.stringify(paquete)}`;
@@ -818,7 +1046,6 @@ ${JSON.stringify(paquete)}`;
 
     let textoIA = "";
     let modeloUsado = "";
-    let ultimoErr = "";
 
     for (let i = 0; i < candidatos.length; i++) {
       const mod = candidatos[i];
@@ -827,14 +1054,11 @@ ${JSON.stringify(paquete)}`;
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: promptAuditor }] }],
-            generationConfig: { temperature: 0.25, maxOutputTokens: 1200 }
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.2, maxOutputTokens: 1100 }
           })
         });
-        if (!res.ok) {
-          ultimoErr = `${mod}: HTTP ${res.status}`;
-          continue;
-        }
+        if (!res.ok) continue;
         const data = await res.json();
         const txt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
           ? data.candidates[0].content.parts.map((p) => p.text || "").join("\n").trim()
@@ -844,111 +1068,253 @@ ${JSON.stringify(paquete)}`;
           modeloUsado = mod;
           break;
         }
-      } catch (err) {
-        ultimoErr = String(err.message || err);
+      } catch (e) {}
+    }
+
+    const parsed = extraerJsonSeguro(textoIA);
+    ultimoDiagnosticoObj = { paquete, parsed, textoIA, modeloUsado, ts: Date.now() };
+
+    const lineasAnom = parsed && Array.isArray(parsed.anomalias)
+      ? parsed.anomalias.map((a, i) => `${i + 1}. [${a.gravedad} - ${a.modulo}] ${a.problema} -> Solución: ${a.solucionSugerida}`).join("\n")
+      : (textoIA || "Sin hallazgos adicionales.");
+
+    ultimoInformeTexto = [
+      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO V6.66) ===`,
+      `Fecha: ${new Date().toLocaleString()} | Modelo: ${modeloUsado || "Local"}`,
+      `Planta: ${paquete.inventario.totalEquiposFisicos} equipos | Fallas activas: ${paquete.inventario.fallasActivas} | Venc./Agot.: ${paquete.inventario.vencidosOAgotados}`,
+      `Rendimiento: Arranque ${paquete.rendimiento.arranqueMs || 0} ms | Equipos ${paquete.rendimiento.ultimoRenderEquiposMs || 0} ms | Clic ${paquete.rendimiento.ultimoClicMs || 0} ms`,
+      ``,
+      `ANOMALÍAS LOCALES DETECTADAS (${paquete.anomaliasLocales.length}):`,
+      paquete.anomaliasLocales.map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "- Ninguna",
+      ``,
+      `DIAGNÓSTICO GEMINI:`,
+      parsed ? parsed.resumen : "",
+      lineasAnom,
+      parsed && parsed.aprendizajeNuevo ? `\nAPRENDIZAJE NUEVO: ${parsed.aprendizajeNuevo}` : ""
+    ].filter(Boolean).join("\n");
+
+    try { localStorage.setItem(LAST_REPORT_KEY, ultimoInformeTexto); } catch (e) {}
+    localStorage.setItem(AUTO_LAST_TS_KEY, String(Date.now()));
+    localStorage.setItem(AUTO_LAST_SIG_KEY, paquete.firmaAnomalias);
+
+    if (parsed) {
+      await guardarAprendizajeEnNube(parsed, modeloUsado, paquete);
+      if (parsed.anomalias && parsed.anomalias.length > 0 && paquete.anomaliasLocales.length === 0) {
+        paquete.anomaliasLocales.push({ tipo: "GEMINI", modulo: parsed.anomalias[0].modulo || "App", detalle: parsed.anomalias[0].problema });
+        paquete.firmaAnomalias = `GEMINI:${parsed.anomalias[0].problema}`;
       }
     }
 
-    if (btnAud) { btnAud.disabled = false; btnAud.innerText = "🧠 Auditar App y Datos con Gemini"; }
+    renderResultadoPanelUnificado(paquete, parsed, textoIA, modeloUsado || "Local", silencioso);
+    actualizarAvisoProactivoCreador(paquete);
 
-    if (!textoIA) {
-      boxRes.innerHTML = htmlLocal + `<div class="alert-danger" style="margin:0;font-size:12px;">❌ No se pudo completar la consulta a Gemini (${escHtml(ultimoErr || "Error de conexión")}). El escaneo local superior sigue siendo válido.</div>`;
+    if (btn && !silencioso) {
+      btn.disabled = false;
+      btn.innerText = "🧠 Analizar Todo con IA";
+      if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("✅ Análisis IA completo finalizado");
+    }
+    auditoriaEnCurso = false;
+  };
+
+  window.copiarReporteIAUnificado = function () {
+    const texto = ultimoInformeTexto || localStorage.getItem(LAST_REPORT_KEY) || "";
+    if (!texto) {
+      const paq = recopilarAnomaliasInstantaneas();
+      const base = `=== REPORTE RÁPIDO SYSO V6.66 ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
+        (paq.anomaliasLocales.map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Sin anomalías.");
+      if (navigator.clipboard) navigator.clipboard.writeText(base).then(() => mostrarToastGuardado && mostrarToastGuardado("📋 Reporte rápido copiado"));
+      else prompt("Copia el reporte:", base);
       return;
     }
-
-    ultimoInformeAuditorTexto = `=== AUDITORÍA REAL GEMINI (${modeloUsado}) — GESTIÓN SySO V6.65 ===\nFecha: ${new Date().toLocaleString()}\n\n${textoIA}`;
-
-    boxRes.innerHTML = htmlLocal + `
-      <div style="background:var(--input-bg);border:1.5px solid #6366f1;border-radius:8px;padding:10px;font-size:12.5px;line-height:1.48;word-break:break-word;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
-          <b style="color:#6366f1;">🧠 Diagnóstico Real Gemini (${escHtml(modeloUsado)}):</b>
-          <button type="button" class="btn-small btn-info" onclick="copiarUltimoDiagnosticoGeminiV665()">📋 Copiar Diagnóstico</button>
-        </div>
-        <div>${formatearRespuestaGeminiHtml(textoIA)}</div>
-      </div>`;
-
-    // Guardar resumen en memoria evolutiva de Firebase
-    try {
-      if (typeof config !== "undefined" && config) {
-        if (!config.iaConfig) config.iaConfig = {};
-        if (!Array.isArray(config.iaConfig.bitacoraAprendizaje)) config.iaConfig.bitacoraAprendizaje = [];
-        config.iaConfig.bitacoraAprendizaje.push({
-          fecha: typeof obtenerFechaHoraEstandar === "function" ? obtenerFechaHoraEstandar().fechaHora : new Date().toLocaleString(),
-          modelo: modeloUsado,
-          contradicciones: paquete.contradiccionesDetectadasLocalmente.length,
-          problemasMargen: rad.problemas.length,
-          resumen: textoIA.slice(0, 320)
-        });
-        if (config.iaConfig.bitacoraAprendizaje.length > 10) {
-          config.iaConfig.bitacoraAprendizaje = config.iaConfig.bitacoraAprendizaje.slice(-10);
-        }
-        if (typeof parchearSubnodoConfigNube === "function") {
-          parchearSubnodoConfigNube("iaConfig", { bitacoraAprendizaje: config.iaConfig.bitacoraAprendizaje });
-        }
-      }
-    } catch (e) {}
-  };
-
-  window.copiarUltimoDiagnosticoGeminiV665 = function () {
-    if (!ultimoInformeAuditorTexto) return alert("Primero ejecuta el Auditor IA con Gemini.");
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(ultimoInformeAuditorTexto)
+      navigator.clipboard.writeText(texto)
         .then(() => {
-          if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("📋 Diagnóstico IA copiado al portapapeles");
-          else alert("✅ Diagnóstico copiado.");
+          if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("📋 Reporte IA copiado — listo para pegar en Gemini");
+          else alert("✅ Reporte IA copiado.");
         })
-        .catch(() => prompt("Copia el diagnóstico:", ultimoInformeAuditorTexto));
+        .catch(() => prompt("Copia el reporte:", texto));
     } else {
-      prompt("Copia el diagnóstico:", ultimoInformeAuditorTexto);
+      prompt("Copia el reporte:", texto);
     }
   };
 
-  function inyectarPanelAuditorIA() {
+  window.borrarReglaAprendidaIA = async function (idx) {
+    if (!esCreadorSeguro() || !config || !config.iaConfig || !Array.isArray(config.iaConfig.reglasAprendidas)) return;
+    config.iaConfig.reglasAprendidas.splice(idx, 1);
+    if (typeof guardarLocalSeguro === "function") guardarLocalSeguro(CFG_KEY, JSON.stringify(config));
+    if (typeof parchearSubnodoConfigNube === "function") {
+      await parchearSubnodoConfigNube("iaConfig", { reglasAprendidas: config.iaConfig.reglasAprendidas });
+    }
+    renderMemoriaEvolutivaVisible();
+  };
+
+  function renderMemoriaEvolutivaVisible() {
+    const cont = document.getElementById("listaPalabrasAprendidas");
+    if (!cont || typeof config === "undefined" || !config) return;
+
+    const reglas = (config.iaConfig && Array.isArray(config.iaConfig.reglasAprendidas)) ? config.iaConfig.reglasAprendidas : [];
+    const palabrasFalla = (config.iaConfig && Array.isArray(config.iaConfig.palabrasFallaAprendidas)) ? config.iaConfig.palabrasFallaAprendidas : [];
+    const notasAp = (config.aprendidos && Array.isArray(config.aprendidos.notas)) ? config.aprendidos.notas : [];
+    const medsAp = (config.aprendidos && Array.isArray(config.aprendidos.medicamentos)) ? config.aprendidos.medicamentos : [];
+
+    const chips = [];
+    reglas.forEach((r, idx) => {
+      const txt = typeof r === "string" ? r : `${r.fecha ? `[${r.fecha}] ` : ""}${r.texto || ""}`;
+      chips.push(`<div style="width:100%;background:rgba(99,102,241,0.1);border:1px solid #6366f1;border-radius:6px;padding:6px 8px;font-size:11.5px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <span>🧠 ${escHtml(txt)}</span>
+        <button type="button" onclick="borrarReglaAprendidaIA(${idx})" style="background:none;border:none;color:var(--danger);font-weight:bold;cursor:pointer;" title="Quitar">✖</button>
+      </div>`);
+    });
+
+    if (palabrasFalla.length > 0) {
+      chips.push(`<div style="width:100%;font-size:11px;color:var(--text-muted);margin-top:4px;"><b>🔎 Palabras de falla aprendidas:</b> ${palabrasFalla.map((p) => `<span style="display:inline-block;background:var(--warn-bg);color:var(--warn-text);padding:1px 6px;border-radius:6px;margin:2px;">${escHtml(p)}</span>`).join("")}</div>`);
+    }
+
+    const vocab = medsAp.slice(-8).concat(notasAp.slice(-6));
+    if (vocab.length > 0) {
+      chips.push(`<div style="width:100%;font-size:11px;color:var(--text-muted);margin-top:2px;"><b>📝 Vocabulario de planta:</b> ${vocab.map((v) => `<span style="display:inline-block;background:var(--input-bg);border:1px solid var(--border);padding:1px 6px;border-radius:6px;margin:2px;">${escHtml(v)}</span>`).join("")}</div>`);
+    }
+
+    cont.innerHTML = chips.length > 0
+      ? chips.join("")
+      : '<span class="text-muted" style="font-size:11.5px;">Aún sin aprendizajes guardados. Ejecuta "🧠 Analizar Todo con IA" para iniciar la memoria evolutiva.</span>';
+  }
+
+  function unificarPanelCerebroIA() {
     if (!esCreadorSeguro()) return;
-    if (document.getElementById("panelAuditorIAGeminiV665")) return;
+    const cardIA = document.getElementById("cardCreatorIA");
+    if (!cardIA) return;
+
+    // 1. Ocultar el título largo redundante y dejar uno limpio
+    const titHeader = cardIA.querySelector(".acc-title-text");
+    if (titHeader) titHeader.textContent = "🤖 Cerebro IA Autónomo y Diagnóstico (Jack Wiens)";
+
+    // 2. Ocultar tarjetas y botones duplicados viejos
+    const viejoAuditor = document.getElementById("panelAuditorIAGeminiV665");
+    if (viejoAuditor) viejoAuditor.remove();
+
     const panelGemelo = document.getElementById("panelGemeloAutonomo");
-    const tarjetaBase = panelGemelo ? panelGemelo.closest(".chart-card") : null;
-    if (!tarjetaBase || !tarjetaBase.parentElement) return;
+    const tarjetaSimuladorVieja = panelGemelo ? panelGemelo.closest(".chart-card") : null;
+    if (tarjetaSimuladorVieja) tarjetaSimuladorVieja.classList.add("hidden");
 
-    const div = document.createElement("div");
-    div.id = "panelAuditorIAGeminiV665";
-    div.className = "chart-card";
-    div.style.cssText = "border:2px solid #6366f1; margin-top:8px;";
-    div.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-        <b style="color:#6366f1;font-size:13px;">🧠 Auditor IA Real (Gemini Live — Contradicciones, UX y Márgenes):</b>
-        <div class="action-btns">
-          <button type="button" id="btnEjecutarAuditorIAGemini" class="btn-small" style="background:#6366f1;" onclick="ejecutarAuditoriaRealConGemini(false)">🧠 Auditar App y Datos con Gemini</button>
-          <button type="button" class="btn-small btn-info" onclick="ejecutarAuditoriaRealConGemini(true)">📐 Radiografía Márgenes</button>
+    const btnCopiarViejo = cardIA.querySelector('button[onclick*="copiarInformeDiagnosticoIA"]');
+    if (btnCopiarViejo) btnCopiarViejo.classList.add("hidden");
+
+    // Actualizar etiqueta de versión en el Monitor de Velocidad
+    const boxVel = document.getElementById("boxTelemetriaTiemposV663");
+    if (boxVel) {
+      const bTit = boxVel.querySelector("b");
+      if (bTit && bTit.textContent.includes("Monitor de Velocidad")) {
+        bTit.textContent = "⚡ Monitor de Velocidad y Tiempos (V6.66)";
+      }
+    }
+
+    // 3. Crear el único panel unificado de Cerebro IA
+    if (!document.getElementById("panelCerebroIAUnificadoV666") && tarjetaSimuladorVieja && tarjetaSimuladorVieja.parentElement) {
+      const autoOn = pilotoAutomaticoActivo();
+      const div = document.createElement("div");
+      div.id = "panelCerebroIAUnificadoV666";
+      div.className = "chart-card";
+      div.style.cssText = "border:2px solid #6366f1;";
+      div.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+          <b style="color:#6366f1;font-size:13px;">🧠 Centro IA Unificado (Auditoría, Simulación, Márgenes y Aprendizaje)</b>
+          <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;margin:0;cursor:pointer;color:var(--text);">
+            <input type="checkbox" id="chkPilotoAutoIA" ${autoOn ? "checked" : ""} onchange="togglePilotoAutomaticoIA(this.checked)" style="width:auto;transform:scale(1.15);">
+            <span>🤖 Piloto Automático</span>
+          </label>
         </div>
-      </div>
-      <p class="text-muted" style="font-size:11.5px;margin-bottom:8px;">Analiza controles reales del mes (detecta contradicciones como OK con nota de falla), telemetría de fricción y desbordes de márgenes en píxeles reales.</p>
-      <div id="resultadoAuditorIAGemini" class="hidden"></div>
-    `;
-    tarjetaBase.insertAdjacentElement("afterend", div);
+        <p class="text-muted" style="font-size:11.5px;margin-bottom:8px;">Revisa controles, contradicciones, márgenes de pantalla y salud de la planta en un solo paso. Si detecta anomalías nuevas, te avisa automáticamente.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <button type="button" id="btnAnalizarTodoIAV666" class="btn-small" style="background:#6366f1;flex:1.6;min-width:165px;padding:9px 12px;font-size:12.5px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
+          <button type="button" class="btn-small btn-info" style="flex:1;min-width:140px;padding:9px 10px;font-size:12px;" onclick="copiarReporteIAUnificado()">📋 Copiar para Gemini</button>
+        </div>
+        <div id="resultadoCerebroIAUnificado" class="hidden"></div>
+      `;
+      tarjetaSimuladorVieja.insertAdjacentElement("afterend", div);
+
+      if (ultimoDiagnosticoObj) {
+        renderResultadoPanelUnificado(
+          ultimoDiagnosticoObj.paquete,
+          ultimoDiagnosticoObj.parsed,
+          ultimoDiagnosticoObj.textoIA,
+          ultimoDiagnosticoObj.modeloUsado,
+          false
+        );
+      }
+    }
+
+    renderMemoriaEvolutivaVisible();
+  }
+
+  function evaluarVigilanciaAutonoma(permitirGemini = true) {
+    if (!esCreadorSeguro()) return;
+    const paquete = recopilarAnomaliasInstantaneas();
+    actualizarAvisoProactivoCreador(paquete);
+
+    if (!permitirGemini || !pilotoAutomaticoActivo() || auditoriaEnCurso) return;
+    if (!obtenerLlaveGeminiSeguraV666()) return;
+
+    const ahora = Date.now();
+    const ultTS = parseInt(localStorage.getItem(AUTO_LAST_TS_KEY) || "0", 10);
+    const ultSig = localStorage.getItem(AUTO_LAST_SIG_KEY) || "";
+    const pasoMinimo = (ahora - ultTS) > 15 * 60 * 1000;
+    const pasoDia = (ahora - ultTS) > 24 * 60 * 60 * 1000;
+    const hayAnomaliaNueva = paquete.anomaliasLocales.length > 0 && paquete.firmaAnomalias !== ultSig;
+
+    if ((hayAnomaliaNueva && pasoMinimo) || (pasoDia && paquete.controlesDelMes.length > 0)) {
+      window.ejecutarCerebroIAUnificado(true);
+    }
   }
 
   // =========================================================================
-  // 4. INICIALIZACIÓN Y CONEXIÓN LIMPIA (V6.65)
+  // 4. INICIALIZACIÓN V6.66
   // =========================================================================
-  function fijarVersionV665() {
-    document.title = "Gestión SySO V6.65 - Industrial Cloud IA";
+  function fijarVersionV666() {
+    document.title = "Gestión SySO V6.66 - Industrial Cloud IA";
     const badge = document.querySelector(".version-badge");
-    if (badge) badge.innerText = "V6.65";
+    if (badge) badge.innerText = "V6.66";
   }
 
-  function iniciarModuloHistorialIAV665() {
+  function iniciarModuloV666() {
     asegurarModalEditarHistorial();
     vincularEventosDelegadosHistorial();
     obtenerInputBuscadorHistorial();
+    window.renderHistorial = renderHistorialAgrupadoV666;
 
-    // Reemplazar renderHistorial para usar agrupación 1° Sección ➔ 2° Grupo + botón Editar
-    window.renderHistorial = renderHistorialAgrupadoV665;
+    // Mantener la Memoria Evolutiva visible después de cualquier refresco de Ajustes
+    if (typeof window.renderPanelTelemetriaIA === "function" && !window._sysoTelWrapV666) {
+      const origTel = window.renderPanelTelemetriaIA;
+      window._sysoTelWrapV666 = true;
+      window.renderPanelTelemetriaIA = function () {
+        const r = origTel.apply(this, arguments);
+        unificarPanelCerebroIA();
+        renderMemoriaEvolutivaVisible();
+        return r;
+      };
+    }
 
-    // Registrar telemetría de borrados en Historial para el Auditor IA
-    if (typeof window.borrarRegistroBitacora === "function" && !window._sysoDelWrapV665) {
+    // Medir márgenes en silencio cada vez que Jack cambia de pestaña
+    if (typeof window.nav === "function" && !window._sysoNavIAWrapV666) {
+      const origNav = window.nav;
+      window._sysoNavIAWrapV666 = true;
+      window.nav = function (vista) {
+        const r = origNav.apply(this, arguments);
+        if (esCreadorSeguro()) {
+          setTimeout(() => {
+            window.ejecutarRadiografiaMargenesDOM();
+            if (vista === "ajustes") unificarPanelCerebroIA();
+            evaluarVigilanciaAutonoma(false);
+          }, 420);
+        }
+        return r;
+      };
+    }
+
+    // Registrar telemetría de borrados
+    if (typeof window.borrarRegistroBitacora === "function" && !window._sysoDelWrapV666) {
       const origBorrar = window.borrarRegistroBitacora;
-      window._sysoDelWrapV665 = true;
+      window._sysoDelWrapV666 = true;
       window.borrarRegistroBitacora = async function () {
         const dbAntes = (JSON.parse(localStorage.getItem(DB_KEY) || "[]")).length;
         const r = await origBorrar.apply(this, arguments);
@@ -962,26 +1328,31 @@ ${JSON.stringify(paquete)}`;
       };
     }
 
-    inyectarPanelAuditorIA();
-    fijarVersionV665();
+    fijarVersionV666();
+    unificarPanelCerebroIA();
+
     setTimeout(() => {
-      fijarVersionV665();
-      inyectarPanelAuditorIA();
+      fijarVersionV666();
+      unificarPanelCerebroIA();
       if (document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
-        renderHistorialAgrupadoV665();
+        renderHistorialAgrupadoV666();
       }
-    }, 900);
+      if (esCreadorSeguro()) {
+        window.ejecutarRadiografiaMargenesDOM();
+        evaluarVigilanciaAutonoma(true);
+      }
+    }, 1200);
 
     setInterval(() => {
-      if (esCreadorSeguro() && !document.getElementById("panelAuditorIAGeminiV665")) {
-        inyectarPanelAuditorIA();
-      }
-    }, 4000);
+      if (!esCreadorSeguro()) return;
+      if (!document.getElementById("panelCerebroIAUnificadoV666")) unificarPanelCerebroIA();
+      if (document.visibilityState === "visible") evaluarVigilanciaAutonoma(true);
+    }, 30000);
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloHistorialIAV665, 650));
+    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloV666, 650));
   } else {
-    setTimeout(iniciarModuloHistorialIAV665, 650);
+    setTimeout(iniciarModuloV666, 650);
   }
 })();
