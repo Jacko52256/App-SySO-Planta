@@ -1,13 +1,13 @@
 // =========================================================================
-// MÓDULO WEB PUSH FCM + CARGA BAJO DEMANDA EQUIPOS Y MONITOR IA (V6.63)
+// MÓDULO WEB PUSH FCM + CARGA BAJO DEMANDA EQUIPOS + PERMISOS ADMIN (V6.69)
 // =========================================================================
 (function () {
-const WORKER_URL = "https://syso-fcm-bridge.jackmich555.workers.dev";
+  const WORKER_URL = "https://syso-fcm-bridge.jackmich555.workers.dev";
   const VAPID_KEY = "BJmOKEuskg8L3AHro8c6XoHuH45f9AHs0Rfl3VuojzF7ZR-UyoKAAySguLeVfRGU0qcBKLxSLBi_OeUkZZIMaiA";
   const FIREBASE_CFG = {
     apiKey: "AIzaSyDpWyi18A5KJdJLS9RGEK0fVmkm4DcoKqU",
     authDomain: "syso-industrial.firebaseapp.com",
-databaseURL: "https://syso-industrial-default-rtdb.firebaseio.com",
+    databaseURL: "https://syso-industrial-default-rtdb.firebaseio.com",
     projectId: "syso-industrial",
     storageBucket: "syso-industrial.firebasestorage.app",
     messagingSenderId: "89972723899",
@@ -33,7 +33,6 @@ databaseURL: "https://syso-industrial-default-rtdb.firebaseio.com",
   };
   window._sysoPerfStatsV663 = perfStats;
 
-  // Evita serializar todo el HTML en cada llamada para obtener la URL de Firebase
   window.obtenerUrlFirebasePlanta = function () {
     return FIREBASE_CFG.databaseURL;
   };
@@ -65,8 +64,8 @@ databaseURL: "https://syso-industrial-default-rtdb.firebaseio.com",
 
   function cargarFirebaseSDK() {
     if (!sdkPromise) {
-sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js")
-  .then(() => cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"));
+      sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js")
+        .then(() => cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"));
     }
     return sdkPromise;
   }
@@ -77,17 +76,26 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
         return {
           usuario: usuarioActual.nombre || "Brigadista",
           rol: usuarioActual.rol || "Inspector",
-          grupos: Array.isArray(usuarioActual.grupo) ? usuarioActual.grupo : [usuarioActual.grupo || "Todos"]
+          grupos: Array.isArray(usuarioActual.grupo) ? usuarioActual.grupo : [usuarioActual.grupo || "Todos"],
+          secciones: Array.isArray(usuarioActual.secciones) && usuarioActual.secciones.length ? usuarioActual.secciones : ["Todas"]
         };
       }
     } catch (e) {}
     const ult = localStorage.getItem("SySO_LastDeviceUser") || "Brigadista";
-    return { usuario: ult, rol: "Inspector", grupos: ["Todos"] };
+    return { usuario: ult, rol: "Inspector", grupos: ["Todos"], secciones: ["Todas"] };
   }
 
   function esCreadorSeguro() {
     try {
       if (typeof esUsuarioCreador === "function") return esUsuarioCreador();
+    } catch (e) {}
+    return false;
+  }
+
+  function esAdminSeguro() {
+    try {
+      if (esCreadorSeguro()) return true;
+      if (typeof usuarioActual !== "undefined" && usuarioActual && usuarioActual.rol === "Admin") return true;
     } catch (e) {}
     return false;
   }
@@ -188,7 +196,8 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
           token,
           usuario: perfil.usuario,
           rol: perfil.rol,
-          grupos: perfil.grupos
+          grupos: perfil.grupos,
+          secciones: perfil.secciones
         })
       }, 6000);
 
@@ -369,8 +378,9 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
     window.location.href = `whatsapp://send?text=${encodeURIComponent(msg)}`;
   };
 
+  // Todos los Administradores pueden finalizar la alerta global S.O.S.
   window.finalizarAlertaSOSGlobalPlanta = async function () {
-    if (!esCreadorSeguro()) {
+    if (!esAdminSeguro()) {
       if (typeof apagarMiAlarmaSOS === "function") apagarMiAlarmaSOS();
       return;
     }
@@ -386,7 +396,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
       fetchConTimeout(cloudUrl, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active: false, id: 0, finalizadoPor: perfil.usuario || "Jack Wiens", ts: Date.now() })
+        body: JSON.stringify({ active: false, id: 0, finalizadoPor: perfil.usuario || "Admin", ts: Date.now() })
       }, 4000),
       fetchConTimeout(`${WORKER_URL}/send-sos`, {
         method: "POST",
@@ -394,9 +404,9 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
         body: JSON.stringify({
           tipo: "Finalizada",
           seccion: "Planta",
-          reporta: perfil.usuario || "Jack Wiens",
+          reporta: perfil.usuario || "Admin",
           titulo: "✅ ALARMA S.O.S. FINALIZADA",
-          cuerpo: `La alerta S.O.S. fue desactivada globalmente por ${perfil.usuario || "Jefatura"}.`
+          cuerpo: `La alerta S.O.S. fue desactivada globalmente por ${perfil.usuario || "Administración"}.`
         })
       }, 4000)
     ]);
@@ -405,7 +415,78 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
   };
 
   // =========================================================================
-  // 2. INVENTARIO DE EQUIPOS CON CARGA BAJO DEMANDA (1° SECCIÓN ➔ 2° GRUPO)
+  // 2. PERMISOS COMPLETOS PARA ADMINISTRADORES (SOLO IA EXCLUSIVA CREADOR)
+  // =========================================================================
+  function habilitarPermisosAdminCompletos() {
+    window.borrarGrupo = async function (grp) {
+      if (!esAdminSeguro()) return alert("Solo los Administradores pueden eliminar grupos.");
+      if (grp === "Todos") return alert("El grupo 'Todos' está protegido por el sistema.");
+      if (confirm(`¿Borrar grupo ${grp}?`)) {
+        delete config.grupos[grp];
+        if (config.prefijos) delete config.prefijos[grp];
+        if (config.camposGrupo) delete config.camposGrupo[grp];
+        if (typeof guardarYSubirANube === "function") await guardarYSubirANube();
+        if (typeof poblarAdmin === "function") poblarAdmin(false);
+        renderListasAjustesRapido();
+      }
+    };
+
+    window.borrarUsuario = async function (id) {
+      if (!esAdminSeguro()) return alert("Solo los Administradores pueden eliminar usuarios del padrón.");
+      const objetivo = (config.usuarios || []).find((u) => String(u.id) === String(id));
+      if (!objetivo) return;
+      if (typeof esUsuarioCreador === "function" && esUsuarioCreador(objetivo) && !esCreadorSeguro()) {
+        return alert("⛔ No se puede eliminar al perfil creador del sistema.");
+      }
+      if (typeof usuarioActual !== "undefined" && usuarioActual && String(usuarioActual.id) === String(id)) {
+        return alert("⚠️ No puedes eliminar tu propio usuario mientras tienes la sesión abierta.");
+      }
+      if ((config.usuarios || []).length > 1 && confirm(`¿Borrar usuario ${objetivo.nombre}?`)) {
+        config.usuarios = config.usuarios.filter((u) => String(u.id) !== String(id));
+        if (typeof parchearSubnodoConfigNube === "function") {
+          await parchearSubnodoConfigNube(null, { usuarios: config.usuarios });
+        }
+        if (typeof poblarAdmin === "function") poblarAdmin(true);
+        renderListasAjustesRapido();
+      }
+    };
+
+    window.borrarSeccion = async function (sec) {
+      if (!esAdminSeguro()) return alert("Solo los Administradores pueden eliminar secciones de planta.");
+      if (confirm(`¿Borrar sección ${sec}?`)) {
+        config.secciones = (config.secciones || []).filter((s) => s !== sec);
+        if (config.prefijosSeccion) delete config.prefijosSeccion[sec];
+        if (typeof guardarYSubirANube === "function") await guardarYSubirANube();
+        if (typeof poblarAdmin === "function") poblarAdmin(false);
+        renderListasAjustesRapido();
+      }
+    };
+
+    window.borrarQR = async function (id) {
+      if (!esAdminSeguro()) return alert("Solo los Administradores pueden eliminar equipos del inventario.");
+      if (confirm(`¿Borrar equipo ${id} de toda la planta?`)) {
+        await ejecutarEliminarInline(id);
+      }
+    };
+
+    window.borrarRegistroBitacora = async function (uid, id, fecha) {
+      if (!esAdminSeguro()) return alert("Solo los Administradores pueden eliminar registros del historial.");
+      if (!confirm(`¿Eliminar el control del equipo ${id} (${fecha})?`)) return;
+      let db = JSON.parse(localStorage.getItem(DB_KEY) || "[]");
+      db = db.filter((r) => !((uid && r.uid === uid) || (r.ID_Equipo === id && r.Fecha === fecha)));
+      if (typeof guardarLocalSeguro === "function") guardarLocalSeguro(DB_KEY, JSON.stringify(db));
+      else localStorage.setItem(DB_KEY, JSON.stringify(db));
+      if (uid) {
+        try {
+          await fetch(`${FIREBASE_CFG.databaseURL}/syso_inspections/${encodeURIComponent(uid)}.json`, { method: "DELETE" });
+        } catch (e) {}
+      }
+      if (typeof window.renderHistorial === "function") window.renderHistorial();
+    };
+  }
+
+  // =========================================================================
+  // 3. INVENTARIO DE EQUIPOS CON CARGA BAJO DEMANDA (1° SECCIÓN ➔ 2° GRUPO)
   // =========================================================================
   function estaVistaActiva(idVista) {
     const el = document.getElementById(idVista);
@@ -420,7 +501,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
 
   function renderListasAjustesRapido() {
     if (typeof config === "undefined" || !config) return;
-    const soyCreador = esCreadorSeguro();
+    const soyAdmin = esAdminSeguro();
 
     const lG = document.getElementById("listaGrupos");
     if (lG) {
@@ -430,7 +511,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
         const camposAct = typeof obtenerCamposActivosGrupo === "function" ? obtenerCamposActivosGrupo(g) : [];
         const siglaG = typeof obtenerSiglaGrupo === "function" ? obtenerSiglaGrupo(g) : "";
         const gEsc = escJs(g);
-        const btnDelG = soyCreador ? `<button class="btn-small btn-s-del" onclick="borrarGrupo('${gEsc}')">❌</button>` : "";
+        const btnDelG = soyAdmin ? `<button class="btn-small btn-s-del" onclick="borrarGrupo('${gEsc}')">❌</button>` : "";
         filasG.push(`<div class="list-item"><div><b>${escHtml(g)}</b> [Sigla: ${escHtml(siglaG)}]<br><small class="text-muted"><b>Chequeo:</b> ${escHtml((config.grupos[g] || []).join(", "))}</small><br><small class="text-muted" style="font-size:11px;"><b>Ficha:</b> ${camposAct.length ? escHtml(camposAct.join(", ")) : "Básica"}</small></div><div class="action-btns"><button class="btn-small btn-s-edit" onclick="cargarEdicionGrupo('${gEsc}')">✏️</button>${btnDelG}</div></div>`);
       });
       lG.innerHTML = filasG.join("");
@@ -440,7 +521,9 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
     if (lU) {
       const filasU = (config.usuarios || []).map((u) => {
         const secs = (!u.secciones || u.secciones.includes("Todas")) ? "🌎 Todas las Secciones" : `📍 ${u.secciones.join(", ")}`;
-        const btnDelU = soyCreador ? `<button class="btn-small btn-s-del" onclick="borrarUsuario(${u.id})">❌</button>` : "";
+        const esObjetivoCreador = typeof esUsuarioCreador === "function" && esUsuarioCreador(u);
+        const puedeBorrarEste = soyAdmin && (!esObjetivoCreador || esCreadorSeguro());
+        const btnDelU = puedeBorrarEste ? `<button class="btn-small btn-s-del" onclick="borrarUsuario(${u.id})">❌</button>` : "";
         const grpsTxt = Array.isArray(u.grupo) ? u.grupo.join(", ") : String(u.grupo || "Todos");
         return `<div class="list-item"><div><b>${escHtml(u.nombre)}</b> ${u.rol === "Admin" ? "(Admin)" : ""} ${u.activo === false ? '<span style="color:var(--danger);">(Baja)</span>' : ""}<br><small style="color:var(--primary);font-weight:bold;">${escHtml(secs)}</small><br><small class="text-muted">Grupos: [${escHtml(grpsTxt)}]</small></div><div class="action-btns"><button class="btn-small btn-s-edit" onclick="cargarEdicionUsu(${u.id})">✏️</button>${btnDelU}</div></div>`;
       });
@@ -452,7 +535,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
       const filasS = (config.secciones || []).map((s) => {
         const siglaS = typeof obtenerSiglaSeccion === "function" ? obtenerSiglaSeccion(s) : "";
         const sEsc = escJs(s);
-        const btnDelS = soyCreador ? `<button class="btn-small btn-s-del" onclick="borrarSeccion('${sEsc}')">❌</button>` : "";
+        const btnDelS = soyAdmin ? `<button class="btn-small btn-s-del" onclick="borrarSeccion('${sEsc}')">❌</button>` : "";
         return `<div class="list-item"><span><b>${escHtml(s)}</b> <small class="text-muted">[Sigla: ${escHtml(siglaS)}-]</small></span><div class="action-btns"><button class="btn-small btn-s-edit" onclick="cargarEdicionSec('${sEsc}')">✏️</button>${btnDelS}</div></div>`;
       });
       lS.innerHTML = filasS.join("");
@@ -464,7 +547,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
   function construirHtmlTarjetasGrupo(sec, grp) {
     const bloqueSec = indiceInventario[sec];
     const items = (bloqueSec && bloqueSec.grupos[grp]) || [];
-    const soyCreador = esCreadorSeguro();
+    const soyAdmin = esAdminSeguro();
     const mapaSinQR = (config.telemetria && config.telemetria.equiposSinQR) || {};
 
     return items.map((item) => {
@@ -493,7 +576,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
       const btnFoto = eq.tieneFotoRef
         ? `<button type="button" class="btn-small" style="background:#6366f1;" data-act="foto" data-id="${escHtml(id)}">📷 Foto</button>`
         : "";
-      const btnDel = soyCreador
+      const btnDel = soyAdmin
         ? `<button type="button" class="btn-small btn-s-del" data-act="eliminar" data-id="${escHtml(id)}">🗑️</button>`
         : "";
 
@@ -672,7 +755,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
   }
 
   function abrirPanelEliminarInline(cardEl, id) {
-    if (!esCreadorSeguro()) return alert("Solo Jack Wiens puede eliminar equipos del inventario maestro.");
+    if (!esAdminSeguro()) return alert("Solo los Administradores pueden eliminar equipos del inventario.");
     const panel = cardEl.querySelector(".inline-eq-panel");
     if (!panel) return;
     if (!panel.classList.contains("hidden") && panel.dataset.mode === "eliminar") {
@@ -710,7 +793,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
   }
 
   async function ejecutarEliminarInline(id) {
-    if (!esCreadorSeguro()) return;
+    if (!esAdminSeguro()) return;
     delete config.equipos[id];
     if (config.fallas) delete config.fallas[id];
     if (config.enRecarga) delete config.enRecarga[id];
@@ -730,8 +813,8 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
 
   function vincularEventosDelegadosEquipos() {
     const lQ = document.getElementById("listaEquipos");
-    if (!lQ || lQ.dataset.delegadoV663) return;
-    lQ.dataset.delegadoV663 = "1";
+    if (!lQ || lQ.dataset.delegadoV669) return;
+    lQ.dataset.delegadoV669 = "1";
 
     lQ.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-act]");
@@ -797,7 +880,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
   }
 
   // =========================================================================
-  // 3. ACELERADOR GLOBAL Y MONITOR DE TIEMPOS EN CEREBRO IA (V6.63)
+  // 4. ACELERADOR GLOBAL Y MONITOR DE TIEMPOS EN CEREBRO IA (EXCLUSIVO CREADOR)
   // =========================================================================
   function calcularMemoriaLocalKB() {
     let totalBytes = 0;
@@ -825,18 +908,17 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
   function aplicarOptimizacionRendimiento() {
     vincularEventosDelegadosEquipos();
 
-    if (typeof window.auditarYCorregirBordesVisualesDOM === "function" && !window._sysoAuditOptV663) {
+    if (typeof window.auditarYCorregirBordesVisualesDOM === "function" && !window._sysoAuditOptV669) {
       const origAudit = window.auditarYCorregirBordesVisualesDOM;
-      window._sysoAuditOptV663 = true;
+      window._sysoAuditOptV669 = true;
       window.auditarYCorregirBordesVisualesDOM = function (mostrarAlerta) {
         if (mostrarAlerta === true) return origAudit.apply(this, arguments);
         return 0;
       };
     }
 
-    // Reemplaza el renderListas pesado por carga bajo demanda en Equipos + paso único en Ajustes
-    if (!window._sysoRenderListasOptV663) {
-      window._sysoRenderListasOptV663 = true;
+    if (!window._sysoRenderListasOptV669) {
+      window._sysoRenderListasOptV669 = true;
       window.renderListas = function (forzar) {
         const enEquipos = estaVistaActiva("view-equipos");
         const enAjustes = estaVistaActiva("view-ajustes");
@@ -855,9 +937,9 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
       };
     }
 
-    if (typeof window.nav === "function" && !window._sysoNavOptV663) {
+    if (typeof window.nav === "function" && !window._sysoNavOptV669) {
       const origNav = window.nav;
-      window._sysoNavOptV663 = true;
+      window._sysoNavOptV669 = true;
       window.nav = function (vista) {
         const r = origNav.apply(this, arguments);
         if (vista === "equipos") {
@@ -867,7 +949,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
           }
         }
         if (vista === "ajustes") {
-          if (renderAjustesPendiente && typeof usuarioActual !== "undefined" && usuarioActual && usuarioActual.rol === "Admin") {
+          if (renderAjustesPendiente && esAdminSeguro()) {
             requestAnimationFrame(() => renderListasAjustesRapido());
           }
           setTimeout(actualizarCajaTiemposIA, 80);
@@ -877,8 +959,8 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
     }
 
     const inpBusq = document.getElementById("buscadorEquipos");
-    if (inpBusq && !inpBusq.dataset.debouncedV663) {
-      inpBusq.dataset.debouncedV663 = "1";
+    if (inpBusq && !inpBusq.dataset.debouncedV669) {
+      inpBusq.dataset.debouncedV669 = "1";
       inpBusq.removeAttribute("onkeyup");
       let tBusq = null;
       inpBusq.addEventListener("input", () => {
@@ -887,8 +969,8 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
       });
     }
 
-    if (!window._sysoClickPerfBoundV663) {
-      window._sysoClickPerfBoundV663 = true;
+    if (!window._sysoClickPerfBoundV669) {
+      window._sysoClickPerfBoundV669 = true;
       document.addEventListener("click", (ev) => {
         if (!ev.target || !ev.target.closest("button, .accordion-header, .sub-grupo-header")) return;
         const t0 = performance.now();
@@ -954,7 +1036,7 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
 
     box.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-        <b style="color:var(--primary);">⚡ Monitor de Velocidad y Tiempos (V6.63)</b>
+        <b style="color:var(--primary);">⚡ Monitor de Velocidad y Tiempos (V6.69)</b>
         <button type="button" id="btnMedirTiemposV663" class="btn-small btn-info" onclick="medirCuelloDeBotellaSySO(true)">⚡ Medir Nube y Tiempos</button>
       </div>
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:6px;">
@@ -968,20 +1050,21 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
     `;
   }
 
-  function inicializarModuloV663() {
+  function inicializarModuloV669() {
     calcularArranqueMs();
+    habilitarPermisosAdminCompletos();
     aplicarOptimizacionRendimiento();
 
-    document.title = "Gestión SySO V6.63 - Industrial Cloud IA";
+    document.title = "Gestión SySO V6.69 - Industrial Cloud IA";
     const badgeVer = document.querySelector(".version-badge");
-    if (badgeVer) badgeVer.innerText = "V6.63";
+    if (badgeVer) badgeVer.innerText = "V6.69";
     actualizarEstadoVisualBotonGuardia();
     actualizarCajaTiemposIA();
 
     if (estaVistaActiva("view-equipos")) {
       renderInventarioBajoDemanda();
     }
-    if (estaVistaActiva("view-ajustes") && typeof usuarioActual !== "undefined" && usuarioActual && usuarioActual.rol === "Admin") {
+    if (estaVistaActiva("view-ajustes") && esAdminSeguro()) {
       renderListasAjustesRapido();
     }
 
@@ -1008,8 +1091,8 @@ sdkPromise = cargarScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-a
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(inicializarModuloV663, 250));
+    document.addEventListener("DOMContentLoaded", () => setTimeout(inicializarModuloV669, 250));
   } else {
-    setTimeout(inicializarModuloV663, 250);
+    setTimeout(inicializarModuloV669, 250);
   }
 })();

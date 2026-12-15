@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO HISTORIAL AGRUPADO + EDICIÓN CON FALLAS + IA ACCIONABLE (V6.68)
+// MÓDULO HISTORIAL AGRUPADO + PERMISOS ADMIN + BLINDAJE MODALES + IA (V6.69)
 // =========================================================================
 (function () {
   const FB_URL = "https://syso-industrial-default-rtdb.firebaseio.com";
@@ -7,7 +7,7 @@
   const AUTO_LAST_TS_KEY = "SySO_IA_AutoLastTS";
   const AUTO_LAST_SIG_KEY = "SySO_IA_AutoLastSig";
   const ACK_SIG_KEY = "SySO_IA_AckAnomaliaSig";
-  const LAST_REPORT_KEY = "SySO_IA_UltimoReporteV668";
+  const LAST_REPORT_KEY = "SySO_IA_UltimoReporteV669";
 
   const PALABRAS_FALLA_BASE = [
     "obstruido", "obstruida", "roto", "rota", "danado", "danada", "vencido", "vencida",
@@ -57,6 +57,11 @@
 
   function esCreadorSeguro() {
     try { return typeof esUsuarioCreador === "function" && esUsuarioCreador(); } catch (e) { return false; }
+  }
+
+  function esAdminSeguro() {
+    const u = usuarioActivo();
+    return !!(esCreadorSeguro() || (u && u.rol === "Admin"));
   }
 
   function obtenerPalabrasFallaTotales() {
@@ -131,8 +136,8 @@
         lista.parentElement.insertBefore(inp, lista);
       }
     }
-    if (inp && !inp.dataset.boundV668) {
-      inp.dataset.boundV668 = "1";
+    if (inp && !inp.dataset.boundV669) {
+      inp.dataset.boundV669 = "1";
       inp.removeAttribute("onkeyup");
       inp.removeAttribute("oninput");
       let t = null;
@@ -152,7 +157,7 @@
   function construirTarjetasGrupoHistorial(sec, grp) {
     const bloqueSec = indiceHistorial[sec];
     const items = (bloqueSec && bloqueSec.grupos[grp]) || [];
-    const soyCreador = esCreadorSeguro();
+    const soyAdmin = esAdminSeguro();
     const uAct = usuarioActivo();
 
     if (modoHistorialActual === "PENDIENTES") {
@@ -185,7 +190,7 @@
       const btnEdit = puedeEditarRegistro(r)
         ? `<button type="button" class="btn-small btn-warning" style="color:#000;" data-hact="editar" data-uid="${escHtml(r.uid || "")}" data-id="${escHtml(r.ID_Equipo)}" data-fecha="${escHtml(r.Fecha)}">✏️ Editar</button>`
         : "";
-      const btnDel = soyCreador
+      const btnDel = soyAdmin
         ? `<button type="button" class="btn-small btn-s-del" data-hact="borrar" data-uid="${escHtml(r.uid || "")}" data-id="${escHtml(r.ID_Equipo)}" data-fecha="${escHtml(r.Fecha)}">🗑️</button>`
         : "";
 
@@ -248,7 +253,7 @@
     }).join("");
   }
 
-  function renderHistorialAgrupadoV668() {
+  function renderHistorialAgrupadoV669() {
     if (typeof obtenerRegistrosFiltradosHistorial !== "function") return;
     const fEst = document.getElementById("filtroHistEstado") ? document.getElementById("filtroHistEstado").value : "ALL";
     const inpBusq = obtenerInputBuscadorHistorial();
@@ -349,8 +354,8 @@
 
   function vincularEventosDelegadosHistorial() {
     const lista = document.getElementById("listaBitacora");
-    if (!lista || lista.dataset.delegadoV668) return;
-    lista.dataset.delegadoV668 = "1";
+    if (!lista || lista.dataset.delegadoV669) return;
+    lista.dataset.delegadoV669 = "1";
 
     lista.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-hact]");
@@ -438,7 +443,7 @@
       const modal = document.createElement("div");
       modal.id = "modalEditarHistorialSySO";
       modal.className = "modal-overlay hidden";
-      modal.onclick = (e) => { if (e.target === modal) cerrarModalEditarHistorial(); };
+      // No cerrar al tocar o soltar el mouse en el fondo oscuro (evita salidas accidentales al seleccionar texto)
       modal.innerHTML = `
         <div class="modal-content" style="border:2px solid var(--edit); max-width:540px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
@@ -798,13 +803,13 @@
 
     if (btn) { btn.disabled = false; btn.innerText = "💾 Guardar Cambios"; }
     cerrarModalEditarHistorial();
-    renderHistorialAgrupadoV668();
+    renderHistorialAgrupadoV669();
     evaluarVigilanciaAutonoma(false);
     if (typeof mostrarToastGuardado === "function") mostrarToastGuardado(`✅ Control de ${r.ID_Equipo} actualizado`);
   };
 
   // =========================================================================
-  // 3. ACCIONES DIRECTAS DE SALTO Y DELEGACIÓN DESDE EL CEREBRO IA (V6.68)
+  // 3. ACCIONES DIRECTAS DE SALTO Y DELEGACIÓN DESDE EL CEREBRO IA (V6.69)
   // =========================================================================
   window.irDirectoAEquipoIA = function (idEquipo, modo = "EDITAR_EQ") {
     if (!idEquipo || typeof config === "undefined" || !config.equipos || !config.equipos[idEquipo]) {
@@ -866,7 +871,7 @@
     setTimeout(() => {
       const inp = obtenerInputBuscadorHistorial();
       if (inp && idEquipo) inp.value = idEquipo;
-      renderHistorialAgrupadoV668();
+      renderHistorialAgrupadoV669();
       if (abrirEditor && reg) {
         setTimeout(() => abrirModalEditarHistorial(reg.uid || "", reg.ID_Equipo, reg.Fecha), 220);
       }
@@ -982,9 +987,9 @@
   }
 
   // =========================================================================
-  // 4. CEREBRO IA UNIFICADO + VIGILANCIA AUTÓNOMA + APRENDIZAJE REAL (V6.68)
+  // 4. CEREBRO IA UNIFICADO + VIGILANCIA AUTÓNOMA + APRENDIZAJE REAL (V6.69)
   // =========================================================================
-  function obtenerLlaveGeminiSeguraV668() {
+  function obtenerLlaveGeminiSeguraV669() {
     try {
       if (typeof obtenerLlaveGeminiDesencriptada === "function") {
         const k = obtenerLlaveGeminiDesencriptada();
@@ -1172,7 +1177,7 @@
     const firma = anomalias.map((a) => `${a.tipo}:${a.detalle}`).sort().join("|");
 
     return {
-      version: "V6.68",
+      version: "V6.69",
       mesAnalizado: mesActual,
       firmaAnomalias: firma,
       anomaliasLocales: anomalias,
@@ -1355,7 +1360,7 @@
     } catch (e) {}
 
     if (huboCambio && document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
-      renderHistorialAgrupadoV668();
+      renderHistorialAgrupadoV669();
     }
     renderMemoriaEvolutivaVisible();
   }
@@ -1570,7 +1575,7 @@
   window.ejecutarCerebroIAUnificado = async function (silencioso = false) {
     if (auditoriaEnCurso) return;
     auditoriaEnCurso = true;
-    const btn = document.getElementById("btnAnalizarTodoIAV668");
+    const btn = document.getElementById("btnAnalizarTodoIAV669");
     if (btn && !silencioso) {
       btn.disabled = true;
       btn.innerText = "⏳ Analizando app, datos y márgenes...";
@@ -1586,9 +1591,9 @@
     const paquete = recopilarAnomaliasInstantaneas();
     actualizarAvisoProactivoCreador(paquete);
 
-    const apiKey = obtenerLlaveGeminiSeguraV668();
+    const apiKey = obtenerLlaveGeminiSeguraV669();
     if (!apiKey) {
-      ultimoInformeTexto = `INFORME IA LOCAL SYSO V6.68 (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
+      ultimoInformeTexto = `INFORME IA LOCAL SYSO V6.69 (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
       renderResultadoPanelUnificado(paquete, null, "", "", silencioso);
       if (btn && !silencioso) { btn.disabled = false; btn.innerText = "🧠 Analizar Todo con IA"; }
       auditoriaEnCurso = false;
@@ -1669,7 +1674,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
       : (textoIA || "Sin hallazgos adicionales.");
 
     ultimoInformeTexto = [
-      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO V6.68) ===`,
+      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO V6.69) ===`,
       `Fecha: ${new Date().toLocaleString()} | Modelo: ${modeloUsado || "Local"}`,
       `Planta: ${paquete.inventario.totalEquiposFisicos} equipos | Fallas activas: ${paquete.inventario.fallasActivas} | Venc./Agot.: ${paquete.inventario.vencidosOAgotados}`,
       `Rendimiento: Arranque ${paquete.rendimiento.arranqueMs || 0} ms | Equipos ${paquete.rendimiento.ultimoRenderEquiposMs || 0} ms | Clic ${paquete.rendimiento.ultimoClicMs || 0} ms`,
@@ -1710,7 +1715,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     const texto = ultimoInformeTexto || localStorage.getItem(LAST_REPORT_KEY) || "";
     if (!texto) {
       const paq = recopilarAnomaliasInstantaneas();
-      const base = `=== REPORTE RÁPIDO SYSO V6.68 ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
+      const base = `=== REPORTE RÁPIDO SYSO V6.69 ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
         (paq.anomaliasLocales.map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Sin anomalías.");
       if (navigator.clipboard) navigator.clipboard.writeText(base).then(() => mostrarToastGuardado && mostrarToastGuardado("📋 Reporte rápido copiado"));
       else prompt("Copia el reporte:", base);
@@ -1778,7 +1783,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     const titHeader = cardIA.querySelector(".acc-title-text");
     if (titHeader) titHeader.textContent = "🤖 Cerebro IA Autónomo y Diagnóstico (Jack Wiens)";
 
-    ["panelAuditorIAGeminiV665", "panelCerebroIAUnificadoV666", "panelCerebroIAUnificadoV667"].forEach((oldId) => {
+    ["panelAuditorIAGeminiV665", "panelCerebroIAUnificadoV666", "panelCerebroIAUnificadoV667", "panelCerebroIAUnificadoV668"].forEach((oldId) => {
       const el = document.getElementById(oldId);
       if (el) el.remove();
     });
@@ -1794,14 +1799,14 @@ ${JSON.stringify(paqueteParaGemini)}`;
     if (boxVel) {
       const bTit = boxVel.querySelector("b");
       if (bTit && bTit.textContent.includes("Monitor de Velocidad")) {
-        bTit.textContent = "⚡ Monitor de Velocidad y Tiempos (V6.68)";
+        bTit.textContent = "⚡ Monitor de Velocidad y Tiempos (V6.69)";
       }
     }
 
-    if (!document.getElementById("panelCerebroIAUnificadoV668") && tarjetaSimuladorVieja && tarjetaSimuladorVieja.parentElement) {
+    if (!document.getElementById("panelCerebroIAUnificadoV669") && tarjetaSimuladorVieja && tarjetaSimuladorVieja.parentElement) {
       const autoOn = pilotoAutomaticoActivo();
       const div = document.createElement("div");
-      div.id = "panelCerebroIAUnificadoV668";
+      div.id = "panelCerebroIAUnificadoV669";
       div.className = "chart-card";
       div.style.cssText = "border:2px solid #6366f1;";
       div.innerHTML = `
@@ -1814,7 +1819,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
         </div>
         <p class="text-muted" style="font-size:11.5px;margin-bottom:8px;">Detecta los códigos exactos con anomalías, te lleva en 1 clic a corregirlos o te arma el mensaje listo para pasar al encargado por WhatsApp o Aviso Push.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <button type="button" id="btnAnalizarTodoIAV668" class="btn-small" style="background:#6366f1;flex:1.6;min-width:165px;padding:9px 12px;font-size:12.5px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
+          <button type="button" id="btnAnalizarTodoIAV669" class="btn-small" style="background:#6366f1;flex:1.6;min-width:165px;padding:9px 12px;font-size:12.5px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
           <button type="button" class="btn-small btn-info" style="flex:1;min-width:140px;padding:9px 10px;font-size:12px;" onclick="copiarReporteIAUnificado()">📋 Copiar para Gemini</button>
         </div>
         <div id="resultadoCerebroIAUnificado" class="hidden"></div>
@@ -1840,7 +1845,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     actualizarAvisoProactivoCreador(paquete);
 
     if (!permitirGemini || !pilotoAutomaticoActivo() || auditoriaEnCurso) return;
-    if (!obtenerLlaveGeminiSeguraV668()) return;
+    if (!obtenerLlaveGeminiSeguraV669()) return;
 
     const ahora = Date.now();
     const ultTS = parseInt(localStorage.getItem(AUTO_LAST_TS_KEY) || "0", 10);
@@ -1855,23 +1860,46 @@ ${JSON.stringify(paqueteParaGemini)}`;
   }
 
   // =========================================================================
-  // 5. INICIALIZACIÓN V6.68
+  // 5. INICIALIZACIÓN V6.69
   // =========================================================================
-  function fijarVersionV668() {
-    document.title = "Gestión SySO V6.68 - Industrial Cloud IA";
+  function fijarVersionV669() {
+    document.title = "Gestión SySO V6.69 - Industrial Cloud IA";
     const badge = document.querySelector(".version-badge");
-    if (badge) badge.innerText = "V6.68";
+    if (badge) badge.innerText = "V6.69";
   }
 
-  function iniciarModuloV668() {
+  function instalarEscudoArrastreModalesGlobal() {
+    if (window._sysoModalDragGuardV669) return;
+    window._sysoModalDragGuardV669 = true;
+    let inicioDentroDeModal = false;
+
+    document.addEventListener("mousedown", (ev) => {
+      inicioDentroDeModal = !!(ev.target && ev.target.closest && ev.target.closest(".modal-content"));
+    }, true);
+
+    document.addEventListener("touchstart", (ev) => {
+      inicioDentroDeModal = !!(ev.target && ev.target.closest && ev.target.closest(".modal-content"));
+    }, { capture: true, passive: true });
+
+    document.addEventListener("click", (ev) => {
+      if (inicioDentroDeModal && ev.target && ev.target.classList && ev.target.classList.contains("modal-overlay")) {
+        ev.stopImmediatePropagation();
+        ev.preventDefault();
+      }
+      inicioDentroDeModal = false;
+    }, true);
+  }
+
+  function iniciarModuloV669() {
+    instalarEscudoArrastreModalesGlobal();
     asegurarModalesEditarHistorial();
     vincularEventosDelegadosHistorial();
     obtenerInputBuscadorHistorial();
-    window.renderHistorial = renderHistorialAgrupadoV668;
+    window.renderHistorial = renderHistorialAgrupadoV669;
 
-    if (typeof window.renderPanelTelemetriaIA === "function" && !window._sysoTelWrapV668) {
+    if (typeof window.renderPanelTelemetriaIA === "function" && !window._sysoTelWrapV669) {
       const origTel = window.renderPanelTelemetriaIA;
-      window._sysoTelWrapV668 = true;
+      window._sysoTelWrapV669 = true;
       window.renderPanelTelemetriaIA = function () {
         const r = origTel.apply(this, arguments);
         unificarPanelCerebroIA();
@@ -1880,9 +1908,9 @@ ${JSON.stringify(paqueteParaGemini)}`;
       };
     }
 
-    if (typeof window.nav === "function" && !window._sysoNavIAWrapV668) {
+    if (typeof window.nav === "function" && !window._sysoNavIAWrapV669) {
       const origNav = window.nav;
-      window._sysoNavIAWrapV668 = true;
+      window._sysoNavIAWrapV669 = true;
       window.nav = function (vista) {
         const r = origNav.apply(this, arguments);
         if (esCreadorSeguro()) {
@@ -1896,9 +1924,9 @@ ${JSON.stringify(paqueteParaGemini)}`;
       };
     }
 
-    if (typeof window.borrarRegistroBitacora === "function" && !window._sysoDelWrapV668) {
+    if (typeof window.borrarRegistroBitacora === "function" && !window._sysoDelWrapV669) {
       const origBorrar = window.borrarRegistroBitacora;
-      window._sysoDelWrapV668 = true;
+      window._sysoDelWrapV669 = true;
       window.borrarRegistroBitacora = async function () {
         const dbAntes = (JSON.parse(localStorage.getItem(DB_KEY) || "[]")).length;
         const r = await origBorrar.apply(this, arguments);
@@ -1912,14 +1940,14 @@ ${JSON.stringify(paqueteParaGemini)}`;
       };
     }
 
-    fijarVersionV668();
+    fijarVersionV669();
     unificarPanelCerebroIA();
 
     setTimeout(() => {
-      fijarVersionV668();
+      fijarVersionV669();
       unificarPanelCerebroIA();
       if (document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
-        renderHistorialAgrupadoV668();
+        renderHistorialAgrupadoV669();
       }
       if (esCreadorSeguro()) {
         window.ejecutarRadiografiaMargenesDOM();
@@ -1929,14 +1957,14 @@ ${JSON.stringify(paqueteParaGemini)}`;
 
     setInterval(() => {
       if (!esCreadorSeguro()) return;
-      if (!document.getElementById("panelCerebroIAUnificadoV668")) unificarPanelCerebroIA();
+      if (!document.getElementById("panelCerebroIAUnificadoV669")) unificarPanelCerebroIA();
       if (document.visibilityState === "visible") evaluarVigilanciaAutonoma(true);
     }, 30000);
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloV668, 650));
+    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloV669, 650));
   } else {
-    setTimeout(iniciarModuloV668, 650);
+    setTimeout(iniciarModuloV669, 650);
   }
 })();

@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO CENTRO DE NOTIFICACIONES Y AVISOS PUSH (V6.64) — INDEPENDIENTE
+// MÓDULO CENTRO DE NOTIFICACIONES Y AVISOS PUSH (V6.69) — INDEPENDIENTE
 // =========================================================================
 (function () {
   const WORKER_URL = "https://syso-fcm-bridge.jackmich555.workers.dev";
@@ -40,10 +40,7 @@
 
   function esAdminSeguro() {
     const u = usuarioActivo();
-    return !!(u && u.rol === "Admin");
-  }
-
-  function esCreadorSeguro() {
+    if (u && u.rol === "Admin") return true;
     try {
       return typeof esUsuarioCreador === "function" && esUsuarioCreador();
     } catch (e) {
@@ -90,9 +87,19 @@
       const modal = document.createElement("div");
       modal.id = "modalNotificacionesSySO";
       modal.className = "modal-overlay hidden";
-      modal.onclick = function (ev) {
-        if (ev.target === modal) window.cerrarModalNotificacionesSySO();
-      };
+      // Solo cierra por fondo si el clic empezó Y terminó en el fondo (evita cierre al seleccionar texto)
+      let downOnBackdrop = false;
+      modal.addEventListener("mousedown", function (ev) {
+        downOnBackdrop = ev.target === modal;
+      });
+      modal.addEventListener("click", function (ev) {
+        if (ev.target === modal && downOnBackdrop) {
+          const det = document.getElementById("detailsNuevoAvisoSySO");
+          if (det && det.open) return; // No cerrar accidentalmente mientras redacta un aviso
+          window.cerrarModalNotificacionesSySO();
+        }
+        downOnBackdrop = false;
+      });
       modal.innerHTML = `
         <div class="modal-content" style="border:2px solid #0284c7; max-width:560px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
@@ -224,7 +231,7 @@
       return;
     }
 
-    const soyCreador = esCreadorSeguro();
+    const soyAdmin = esAdminSeguro();
     const lastRead = parseInt(localStorage.getItem(LAST_READ_KEY) || "0", 10);
 
     cont.innerHTML = visibles.map(it => {
@@ -236,7 +243,7 @@
       else if (it.grupoDestino && it.grupoDestino !== "ALL") destParts.push(`🔧 ${it.grupoDestino}`);
       const destTxt = destParts.length ? destParts.join(" • ") : "🌎 Toda la Planta";
       const cuerpoHtml = escHtml(it.cuerpo || "").replace(/\n/g, "<br>");
-      const btnDel = soyCreador
+      const btnDel = soyAdmin
         ? `<button type="button" class="btn-small btn-s-del" style="padding:3px 7px; font-size:10.5px;" onclick="eliminarAvisoSySO('${escHtml(it.id)}')">🗑️</button>`
         : "";
 
@@ -397,7 +404,7 @@
   };
 
   window.eliminarAvisoSySO = async function (id) {
-    if (!esCreadorSeguro()) return;
+    if (!esAdminSeguro()) return alert("Solo Administradores pueden eliminar notificaciones.");
     if (!confirm("¿Eliminar esta notificación del historial de toda la planta?")) return;
     try {
       const res = await fetch(`${WORKER_URL}/delete-notice`, {
@@ -435,17 +442,9 @@
     }).catch(() => {});
   }
 
-  function fijarEtiquetaV664() {
-    document.title = "Gestión SySO V6.64 - Industrial Cloud IA";
-    const badgeVer = document.querySelector(".version-badge");
-    if (badgeVer) badgeVer.innerText = "V6.64";
-  }
-
-  function iniciarModuloAvisosV664() {
+  function iniciarModuloAvisosV669() {
     try { avisosCargados = JSON.parse(localStorage.getItem(CACHE_AVISOS_KEY) || "[]"); } catch (e) {}
     crearElementosInterfazAvisos();
-    fijarEtiquetaV664();
-    setTimeout(fijarEtiquetaV664, 700);
     actualizarVisibilidadYBadge();
 
     if (usuarioActivo()) {
@@ -453,7 +452,6 @@
       sincronizarSeccionesEnTokenFCM();
     }
 
-    // Refresco automático al cambiar sesión o volver a la app
     setInterval(() => {
       actualizarVisibilidadYBadge();
       if (usuarioActivo()) {
@@ -479,8 +477,8 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloAvisosV664, 450));
+    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloAvisosV669, 450));
   } else {
-    setTimeout(iniciarModuloAvisosV664, 450);
+    setTimeout(iniciarModuloAvisosV669, 450);
   }
 })();
