@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO HISTORIAL AGRUPADO + EDICIÓN + CEREBRO IA AUTÓNOMO UNIFICADO (V6.66)
+// MÓDULO HISTORIAL AGRUPADO + EDICIÓN CON SELECTOR DE FALLAS + IA AUTÓNOMA (V6.67)
 // =========================================================================
 (function () {
   const FB_URL = "https://syso-industrial-default-rtdb.firebaseio.com";
@@ -7,7 +7,7 @@
   const AUTO_LAST_TS_KEY = "SySO_IA_AutoLastTS";
   const AUTO_LAST_SIG_KEY = "SySO_IA_AutoLastSig";
   const ACK_SIG_KEY = "SySO_IA_AckAnomaliaSig";
-  const LAST_REPORT_KEY = "SySO_IA_UltimoReporteV666";
+  const LAST_REPORT_KEY = "SySO_IA_UltimoReporteV667";
 
   const PALABRAS_FALLA_BASE = [
     "obstruido", "obstruida", "roto", "rota", "danado", "danada", "vencido", "vencida",
@@ -24,6 +24,8 @@
   let indiceHistorial = {};
   let modoHistorialActual = "CONTROLADOS";
   let registroEnEdicion = null;
+  let motivosFallaEditHist = {};
+  let fallaEditActiva = null;
   let ultimoInformeTexto = "";
   let ultimoDiagnosticoObj = null;
   let anomaliasMargenPorVista = {};
@@ -128,8 +130,8 @@
         lista.parentElement.insertBefore(inp, lista);
       }
     }
-    if (inp && !inp.dataset.boundV666) {
-      inp.dataset.boundV666 = "1";
+    if (inp && !inp.dataset.boundV667) {
+      inp.dataset.boundV667 = "1";
       inp.removeAttribute("onkeyup");
       inp.removeAttribute("oninput");
       let t = null;
@@ -144,7 +146,7 @@
   }
 
   // =========================================================================
-  // 1. HISTORIAL AGRUPADO 1° SECCIÓN ➔ 2° GRUPO (SIN BOTONES EXPANDIR/CONTRAER)
+  // 1. HISTORIAL AGRUPADO 1° SECCIÓN ➔ 2° GRUPO (CARGA BAJO DEMANDA)
   // =========================================================================
   function construirTarjetasGrupoHistorial(sec, grp) {
     const bloqueSec = indiceHistorial[sec];
@@ -245,7 +247,7 @@
     }).join("");
   }
 
-  function renderHistorialAgrupadoV666() {
+  function renderHistorialAgrupadoV667() {
     if (typeof obtenerRegistrosFiltradosHistorial !== "function") return;
     const fEst = document.getElementById("filtroHistEstado") ? document.getElementById("filtroHistEstado").value : "ALL";
     const inpBusq = obtenerInputBuscadorHistorial();
@@ -322,7 +324,6 @@
       return;
     }
 
-    // Igual que en Equipos: solo se auto-despliega al escribir en el buscador
     const abrirTodos = txtBusq.length > 0;
 
     const htmlSecciones = seccionesOrd.map((sec) => {
@@ -347,8 +348,8 @@
 
   function vincularEventosDelegadosHistorial() {
     const lista = document.getElementById("listaBitacora");
-    if (!lista || lista.dataset.delegadoV666) return;
-    lista.dataset.delegadoV666 = "1";
+    if (!lista || lista.dataset.delegadoV667) return;
+    lista.dataset.delegadoV667 = "1";
 
     lista.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-hact]");
@@ -415,39 +416,173 @@
   }
 
   // =========================================================================
-  // 2. MODAL DE EDICIÓN DE REGISTROS DE HISTORIAL (SINCRONIZADO CON FIREBASE)
+  // 2. MODAL DE EDICIÓN + ASISTENTE DE TIPO DE FALLA (IGUAL QUE EN CONTROL)
   // =========================================================================
-  function asegurarModalEditarHistorial() {
-    if (document.getElementById("modalEditarHistorialSySO")) return;
-    const modal = document.createElement("div");
-    modal.id = "modalEditarHistorialSySO";
-    modal.className = "modal-overlay hidden";
-    modal.onclick = (e) => { if (e.target === modal) cerrarModalEditarHistorial(); };
-    modal.innerHTML = `
-      <div class="modal-content" style="border:2px solid var(--edit); max-width:540px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-          <h3 style="color:var(--primary);margin:0;">✏️ Editar Control Registrado</h3>
-          <button type="button" class="btn-small btn-dark" onclick="cerrarModalEditarHistorialSySO()">✖</button>
-        </div>
-        <div id="infoMetaEditHist" style="background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:10px;"></div>
-        <div id="alertaContradiccionEditHist" class="alert-warning hidden" style="font-size:12px;"></div>
-        <div id="contenedorPuntosEditHist" class="form-grid-pc" style="margin-bottom:10px;"></div>
-        <div class="form-group" style="margin-bottom:10px;">
-          <label style="font-size:12px;color:var(--danger);">⚠️ Detalle de Fallas (si hay algún punto en Falla):</label>
-          <input type="text" id="inputEditHistFallas" placeholder="Ej. Extintor obstruido / Luz no enciende" style="padding:8px;font-size:13px;">
-        </div>
-        <div class="form-group" style="margin-bottom:12px;">
-          <label style="font-size:12px;">📝 Observaciones / Nota:</label>
-          <textarea id="inputEditHistObs" style="height:70px;padding:8px;font-size:13px;" placeholder="Observaciones del control..."></textarea>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" id="btnGuardarEditHist" class="btn btn-success" style="flex:2;min-width:160px;margin:0;padding:11px;" onclick="guardarEdicionHistorialSySO()">💾 Guardar Cambios</button>
-          <button type="button" class="btn btn-outline" style="flex:1;min-width:100px;margin:0;padding:11px;" onclick="cerrarModalEditarHistorialSySO()">Cancelar</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modal);
+  function obtenerOpcionesFallaSeguras(nombreParam, nombreGrupo) {
+    try {
+      if (typeof obtenerOpcionesFallaParaParametro === "function") {
+        const ops = obtenerOpcionesFallaParaParametro(nombreParam, nombreGrupo);
+        if (Array.isArray(ops) && ops.length > 0) return ops;
+      }
+    } catch (e) {}
+    return [
+      `${nombreParam} dañado / roto`,
+      `${nombreParam} faltante / incompleto`,
+      `${nombreParam} obstruido o inaccesible`
+    ];
   }
+
+  function asegurarModalesEditarHistorial() {
+    if (!document.getElementById("modalEditarHistorialSySO")) {
+      const modal = document.createElement("div");
+      modal.id = "modalEditarHistorialSySO";
+      modal.className = "modal-overlay hidden";
+      modal.onclick = (e) => { if (e.target === modal) cerrarModalEditarHistorial(); };
+      modal.innerHTML = `
+        <div class="modal-content" style="border:2px solid var(--edit); max-width:540px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <h3 style="color:var(--primary);margin:0;">✏️ Editar Control Registrado</h3>
+            <button type="button" class="btn-small btn-dark" onclick="cerrarModalEditarHistorialSySO()">✖</button>
+          </div>
+          <div id="infoMetaEditHist" style="background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:10px;"></div>
+          <div id="alertaContradiccionEditHist" class="alert-warning hidden" style="font-size:12px;"></div>
+          <div id="contenedorPuntosEditHist" class="form-grid-pc" style="margin-bottom:10px;"></div>
+          <div class="form-group" style="margin-bottom:10px;">
+            <label style="font-size:12px;color:var(--danger);">⚠️ Detalle de Fallas (se completa al elegir el tipo de falla):</label>
+            <input type="text" id="inputEditHistFallas" placeholder="Seleccione Falla en un punto arriba o escriba aquí..." style="padding:8px;font-size:13px;">
+          </div>
+          <div class="form-group" style="margin-bottom:12px;">
+            <label style="font-size:12px;">📝 Observaciones / Nota:</label>
+            <textarea id="inputEditHistObs" style="height:70px;padding:8px;font-size:13px;" placeholder="Observaciones del control..."></textarea>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btnGuardarEditHist" class="btn btn-success" style="flex:2;min-width:160px;margin:0;padding:11px;" onclick="guardarEdicionHistorialSySO()">💾 Guardar Cambios</button>
+            <button type="button" class="btn btn-outline" style="flex:1;min-width:100px;margin:0;padding:11px;" onclick="cerrarModalEditarHistorialSySO()">Cancelar</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    if (!document.getElementById("modalAsistenteFallaEditHist")) {
+      const mFalla = document.createElement("div");
+      mFalla.id = "modalAsistenteFallaEditHist";
+      mFalla.className = "modal-overlay hidden";
+      mFalla.style.zIndex = "2200";
+      mFalla.innerHTML = `
+        <div class="modal-content" style="border:3px solid var(--danger); max-width:500px;">
+          <h3 style="color:var(--danger); margin-bottom:4px;">🚨 Indicar Tipo de Falla</h3>
+          <p id="subtituloFallaEditHist" class="text-muted" style="font-size:12.5px; margin-bottom:12px;"></p>
+          <label style="font-size:12.5px; margin-bottom:6px;">Seleccione qué falla corresponde (puede marcar una o varias):</label>
+          <div id="contenedorChipsFallaEditHist" style="display:flex; flex-direction:column; gap:7px; margin-bottom:12px;"></div>
+          <div class="form-group" style="margin-bottom:14px;">
+            <label style="font-size:12px;">Otro detalle específico:</label>
+            <input type="text" id="inputFallaCustomEditHist" placeholder="Escriba si desea agregar otro motivo...">
+          </div>
+          <button type="button" class="btn btn-danger" style="font-size:15px; padding:12px;" onclick="confirmarFallaEnEdicionHist()">✅ Confirmar Falla</button>
+          <button type="button" class="btn btn-outline" style="margin-bottom:0; padding:11px; font-size:13.5px;" onclick="cancelarFallaEnEdicionHist()">↩️ Fue un error / Volver a OK (Cerrar)</button>
+        </div>
+      `;
+      document.body.appendChild(mFalla);
+    }
+  }
+
+  function reconstruirDetalleFallasEditHist() {
+    const inpF = document.getElementById("inputEditHistFallas");
+    if (!inpF) return;
+    const partes = [];
+    document.querySelectorAll("#contenedorPuntosEditHist .sel-edit-hist-pt").forEach((sel) => {
+      const clave = sel.dataset.clave;
+      const nom = sel.dataset.nombre;
+      const badgeEl = document.getElementById(`motivoEditHist_${clave}`);
+      if (sel.value === "Falla") {
+        const mot = motivosFallaEditHist[clave] || "";
+        partes.push(mot ? `${nom}: ${mot}` : nom);
+        if (badgeEl) {
+          badgeEl.classList.remove("hidden");
+          badgeEl.innerHTML = mot
+            ? `<span style="color:var(--danger);font-weight:bold;">⚠️ ${escHtml(mot)}</span> <button type="button" class="btn-small btn-s-edit" style="padding:2px 7px;font-size:10.5px;" onclick="abrirSelectorFallaEditHist('${escHtml(clave)}')">✏️ Cambiar</button>`
+            : `<button type="button" class="btn-small btn-s-del" style="padding:3px 8px;font-size:11px;" onclick="abrirSelectorFallaEditHist('${escHtml(clave)}')">🚨 Elegir tipo de falla</button>`;
+        }
+      } else if (badgeEl) {
+        badgeEl.classList.add("hidden");
+        badgeEl.innerHTML = "";
+      }
+    });
+    inpF.value = partes.join(" | ");
+  }
+
+  window.abrirSelectorFallaEditHist = function (clave) {
+    if (!registroEnEdicion) return;
+    asegurarModalesEditarHistorial();
+    const sel = document.querySelector(`#contenedorPuntosEditHist .sel-edit-hist-pt[data-clave="${CSS.escape(clave)}"]`);
+    if (!sel) return;
+    const nombreParam = sel.dataset.nombre || clave;
+    fallaEditActiva = { clave, nombreParam };
+
+    const sub = document.getElementById("subtituloFallaEditHist");
+    if (sub) {
+      sub.innerHTML = `Equipo / Unidad: <b>${escHtml(registroEnEdicion.idEquipo)}</b> (${escHtml(registroEnEdicion.grupo || "")})<br>Punto observado: <b style="color:var(--danger);">${escHtml(nombreParam)}</b>`;
+    }
+
+    const customInp = document.getElementById("inputFallaCustomEditHist");
+    if (customInp) customInp.value = "";
+
+    const opciones = obtenerOpcionesFallaSeguras(nombreParam, registroEnEdicion.grupo || "");
+    const previos = motivosFallaEditHist[clave] ? motivosFallaEditHist[clave].split(",").map((s) => s.trim()).filter(Boolean) : [];
+    const extrasNoEnLista = previos.filter((p) => !opciones.includes(p));
+    if (customInp && extrasNoEnLista.length > 0) customInp.value = extrasNoEnLista.join(", ");
+
+    const cont = document.getElementById("contenedorChipsFallaEditHist");
+    if (cont) {
+      cont.innerHTML = "";
+      opciones.slice(0, 12).forEach((op) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip-falla-opt" + (previos.includes(op) ? " selected" : "");
+        btn.innerHTML = `<span>⚠️ ${escHtml(op)}</span><span>✓</span>`;
+        btn.dataset.val = op;
+        btn.onclick = () => btn.classList.toggle("selected");
+        cont.appendChild(btn);
+      });
+    }
+
+    document.getElementById("modalAsistenteFallaEditHist").classList.remove("hidden");
+  };
+
+  window.confirmarFallaEnEdicionHist = function () {
+    if (!fallaEditActiva) return;
+    const seleccionados = Array.from(document.querySelectorAll("#contenedorChipsFallaEditHist .chip-falla-opt.selected"))
+      .map((b) => b.dataset.val);
+    const customInp = document.getElementById("inputFallaCustomEditHist");
+    const rawCustom = customInp ? customInp.value.trim() : "";
+    if (rawCustom) {
+      const txtLimpio = typeof aprenderTerminoNuevo === "function"
+        ? aprenderTerminoNuevo("motivosFalla", rawCustom)
+        : rawCustom;
+      seleccionados.push(txtLimpio);
+    }
+    if (seleccionados.length === 0) {
+      return alert("⚠️ Seleccione al menos una opción o escriba el motivo de la falla.");
+    }
+    motivosFallaEditHist[fallaEditActiva.clave] = seleccionados.join(", ");
+    document.getElementById("modalAsistenteFallaEditHist").classList.add("hidden");
+    fallaEditActiva = null;
+    reconstruirDetalleFallasEditHist();
+    actualizarAvisoContradiccionModal();
+  };
+
+  window.cancelarFallaEnEdicionHist = function () {
+    if (fallaEditActiva) {
+      const sel = document.querySelector(`#contenedorPuntosEditHist .sel-edit-hist-pt[data-clave="${CSS.escape(fallaEditActiva.clave)}"]`);
+      if (sel) sel.value = "OK";
+      delete motivosFallaEditHist[fallaEditActiva.clave];
+    }
+    document.getElementById("modalAsistenteFallaEditHist").classList.add("hidden");
+    fallaEditActiva = null;
+    reconstruirDetalleFallasEditHist();
+    actualizarAvisoContradiccionModal();
+  };
 
   function actualizarAvisoContradiccionModal() {
     const box = document.getElementById("alertaContradiccionEditHist");
@@ -459,22 +594,39 @@
     selects.forEach((s) => { tempCtrls[`c_${i++}`] = s.value; });
     const contra = detectarContradiccionRegistro({ Controles: tempCtrls, Observaciones: obsEl.value.trim(), Detalle_Fallas: "x" });
     if (contra) {
-      box.innerHTML = `🧠 <b>Posible contradicción:</b> ${escHtml(contra)}. Si corresponde una falla, cambia el punto afectado a <b>🚨 Con Falla</b>.`;
+      box.innerHTML = `🧠 <b>Posible contradicción:</b> ${escHtml(contra)}. Si corresponde una falla, cambia el punto afectado a <b>🚨 Con Falla</b> para elegir el motivo.`;
       box.classList.remove("hidden");
     } else {
       box.classList.add("hidden");
     }
   }
 
+  function precargarMotivosExistentes(r, paramsGrupo, clavesCtrl) {
+    motivosFallaEditHist = {};
+    const raw = String(r.Detalle_Fallas || "").trim();
+    if (!raw) return;
+    const segmentos = raw.split("|").map((s) => s.trim()).filter(Boolean);
+    const totalPts = Math.max(paramsGrupo.length, clavesCtrl.length);
+    for (let i = 0; i < totalPts; i++) {
+      const clave = clavesCtrl[i] || `Control_${i + 1}`;
+      const nom = paramsGrupo[i] || clave;
+      const pref = `${nom.toLowerCase()}:`;
+      const encontrado = segmentos.find((seg) => seg.toLowerCase().startsWith(pref));
+      if (encontrado) {
+        motivosFallaEditHist[clave] = encontrado.slice(pref.length).trim();
+      }
+    }
+  }
+
   function abrirModalEditarHistorial(uid, idEquipo, fecha) {
-    asegurarModalEditarHistorial();
+    asegurarModalesEditarHistorial();
     const db = JSON.parse(localStorage.getItem(DB_KEY) || "[]");
     const idx = db.findIndex((r) => (uid && r.uid === uid) || (r.ID_Equipo === idEquipo && r.Fecha === fecha));
     if (idx === -1) return alert("⚠️ No se encontró el registro en memoria local. Sincroniza la nube e intenta de nuevo.");
 
     const r = db[idx];
     if (!puedeEditarRegistro(r)) return alert("⛔ Solo los Administradores (o el inspector original en el mismo día) pueden editar este control.");
-    registroEnEdicion = { uid: r.uid || "", idEquipo: r.ID_Equipo, fecha: r.Fecha };
+    registroEnEdicion = { uid: r.uid || "", idEquipo: r.ID_Equipo, fecha: r.Fecha, grupo: r.Grupo || "" };
 
     const meta = document.getElementById("infoMetaEditHist");
     if (meta) {
@@ -485,6 +637,7 @@
     const paramsGrupo = (typeof config !== "undefined" && config.grupos && config.grupos[r.Grupo]) || [];
     const clavesCtrl = Object.keys(r.Controles || {});
     const totalPts = Math.max(paramsGrupo.length, clavesCtrl.length);
+    precargarMotivosExistentes(r, paramsGrupo, clavesCtrl);
 
     if (contPuntos) {
       if (totalPts === 0) {
@@ -503,17 +656,31 @@
                 <option value="Recarga" ${valActual === "Recarga" ? "selected" : ""}>🔧 En Recarga / Taller</option>
                 <option value="Falla" ${valActual === "Falla" ? "selected" : ""}>🚨 Con Falla / Pendiente</option>
               </select>
+              <div id="motivoEditHist_${escHtml(clave)}" class="hidden" style="margin-top:4px;font-size:11.5px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;"></div>
             </div>
           `);
         }
         contPuntos.innerHTML = htmlPts.join("");
-        contPuntos.querySelectorAll("select").forEach((s) => s.addEventListener("change", actualizarAvisoContradiccionModal));
+        contPuntos.querySelectorAll("select").forEach((s) => {
+          s.addEventListener("change", function () {
+            const cl = this.dataset.clave;
+            if (this.value === "Falla") {
+              reconstruirDetalleFallasEditHist();
+              window.abrirSelectorFallaEditHist(cl);
+            } else {
+              delete motivosFallaEditHist[cl];
+              reconstruirDetalleFallasEditHist();
+            }
+            actualizarAvisoContradiccionModal();
+          });
+        });
       }
     }
 
     const inpF = document.getElementById("inputEditHistFallas");
     const inpO = document.getElementById("inputEditHistObs");
-    if (inpF) inpF.value = r.Detalle_Fallas || "";
+    reconstruirDetalleFallasEditHist();
+    if (inpF && !inpF.value && r.Detalle_Fallas) inpF.value = r.Detalle_Fallas;
     if (inpO) {
       inpO.value = r.Observaciones || "";
       inpO.oninput = actualizarAvisoContradiccionModal;
@@ -525,6 +692,10 @@
 
   function cerrarModalEditarHistorial() {
     registroEnEdicion = null;
+    fallaEditActiva = null;
+    motivosFallaEditHist = {};
+    const mF = document.getElementById("modalAsistenteFallaEditHist");
+    if (mF) mF.classList.add("hidden");
     const modal = document.getElementById("modalEditarHistorialSySO");
     if (modal) modal.classList.add("hidden");
   }
@@ -545,13 +716,18 @@
     const fallasAuto = [];
     let hayFalla = false;
     let hayRecarga = false;
+    let claveFallaSinMotivo = null;
 
     document.querySelectorAll("#contenedorPuntosEditHist .sel-edit-hist-pt").forEach((sel) => {
       const clave = sel.dataset.clave;
       const nom = sel.dataset.nombre;
       const val = sel.value;
       nuevosControles[clave] = val;
-      if (val === "Falla") { hayFalla = true; fallasAuto.push(nom); }
+      if (val === "Falla") {
+        hayFalla = true;
+        if (!motivosFallaEditHist[clave] && !claveFallaSinMotivo) claveFallaSinMotivo = clave;
+        fallasAuto.push(motivosFallaEditHist[clave] ? `${nom}: ${motivosFallaEditHist[clave]}` : nom);
+      }
       if (val === "Recarga") hayRecarga = true;
     });
 
@@ -560,9 +736,11 @@
     let detalleFallas = inpF ? inpF.value.trim().replace(/;/g, ",") : "";
     let obs = inpO ? inpO.value.trim().replace(/;/g, ",").replace(/(\r\n|\n|\r)/gm, " ") : "";
 
-    if (hayFalla && !detalleFallas) {
-      detalleFallas = obs ? `${fallasAuto.join(", ")}: ${obs}` : fallasAuto.join(" | ");
+    if (hayFalla && claveFallaSinMotivo && !detalleFallas) {
+      window.abrirSelectorFallaEditHist(claveFallaSinMotivo);
+      return;
     }
+    if (hayFalla && !detalleFallas) detalleFallas = fallasAuto.join(" | ");
     if (!hayFalla) detalleFallas = "";
     if (hayRecarga && !obs.includes("[EN RECARGA]")) obs = (obs ? obs + " " : "") + "[EN RECARGA]";
     if (!hayRecarga && obs.includes("[EN RECARGA]")) obs = obs.replace(/\[EN RECARGA(\s*\/\s*TALLER)?\]/g, "").trim();
@@ -619,15 +797,15 @@
 
     if (btn) { btn.disabled = false; btn.innerText = "💾 Guardar Cambios"; }
     cerrarModalEditarHistorial();
-    renderHistorialAgrupadoV666();
+    renderHistorialAgrupadoV667();
     evaluarVigilanciaAutonoma(false);
     if (typeof mostrarToastGuardado === "function") mostrarToastGuardado(`✅ Control de ${r.ID_Equipo} actualizado`);
   };
 
   // =========================================================================
-  // 3. CEREBRO IA UNIFICADO + VIGILANCIA AUTÓNOMA + APRENDIZAJE REAL (V6.66)
+  // 3. CEREBRO IA UNIFICADO + VIGILANCIA AUTÓNOMA + APRENDIZAJE REAL (V6.67)
   // =========================================================================
-  function obtenerLlaveGeminiSeguraV666() {
+  function obtenerLlaveGeminiSeguraV667() {
     try {
       if (typeof obtenerLlaveGeminiDesencriptada === "function") {
         const k = obtenerLlaveGeminiDesencriptada();
@@ -736,14 +914,12 @@
       };
     });
 
-    // Acumular problemas de márgenes detectados en cualquier pestaña visitada
     Object.keys(anomaliasMargenPorVista).forEach((v) => {
       (anomaliasMargenPorVista[v] || []).forEach((p) => {
         anomalias.push({ tipo: "MARGEN_UX", modulo: v, detalle: p });
       });
     });
 
-    // Revisar salud de inventario y seguridad
     const idsFisicos = Object.keys((config && config.equipos) || {}).filter((id) => typeof esEquipoVirtualComunicacion !== "function" || !esEquipoVirtualComunicacion(id));
     let vencidosInv = 0, sinUbicacion = 0, sinFotoRef = 0;
     idsFisicos.forEach((id) => {
@@ -768,7 +944,7 @@
     const firma = anomalias.map((a) => `${a.tipo}:${a.detalle}`).sort().join("|");
 
     return {
-      version: "V6.66",
+      version: "V6.67",
       mesAnalizado: mesActual,
       firmaAnomalias: firma,
       anomaliasLocales: anomalias,
@@ -797,7 +973,6 @@
     const ackSig = localStorage.getItem(ACK_SIG_KEY) || "";
     const hayNuevas = total > 0 && paquete.firmaAnomalias !== ackSig;
 
-    // 1. Globo discreto en pestaña Ajustes
     const tabAj = document.getElementById("tabBtnAjustes");
     if (tabAj) {
       let badge = document.getElementById("badgeAlertaIATab");
@@ -815,7 +990,6 @@
       }
     }
 
-    // 2. Aviso flotante superior discreto solo para Jack Wiens cuando haya anomalías sin revisar
     let bar = document.getElementById("bannerAlertaIAAutonoma");
     if (hayNuevas) {
       if (!bar) {
@@ -934,7 +1108,7 @@
     } catch (e) {}
 
     if (huboCambio && document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
-      renderHistorialAgrupadoV666();
+      renderHistorialAgrupadoV667();
     }
     renderMemoriaEvolutivaVisible();
   }
@@ -991,27 +1165,25 @@
   window.ejecutarCerebroIAUnificado = async function (silencioso = false) {
     if (auditoriaEnCurso) return;
     auditoriaEnCurso = true;
-    const btn = document.getElementById("btnAnalizarTodoIAV666");
+    const btn = document.getElementById("btnAnalizarTodoIAV667");
     if (btn && !silencioso) {
       btn.disabled = true;
       btn.innerText = "⏳ Analizando app, datos y márgenes...";
     }
 
-    // 1. Ejecutar simulador base en modo silencioso si existe
     try {
       if (typeof ejecutarSimulacion10000Agentes5Anios === "function") {
         ejecutarSimulacion10000Agentes5Anios(true);
       }
     } catch (e) {}
 
-    // 2. Radiografía de márgenes actual + recopilación de datos reales
     window.ejecutarRadiografiaMargenesDOM();
     const paquete = recopilarAnomaliasInstantaneas();
     actualizarAvisoProactivoCreador(paquete);
 
-    const apiKey = obtenerLlaveGeminiSeguraV666();
+    const apiKey = obtenerLlaveGeminiSeguraV667();
     if (!apiKey) {
-      ultimoInformeTexto = `INFORME IA LOCAL SYSO V6.66 (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
+      ultimoInformeTexto = `INFORME IA LOCAL SYSO V6.67 (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
       renderResultadoPanelUnificado(paquete, null, "", "", silencioso);
       if (btn && !silencioso) { btn.disabled = false; btn.innerText = "🧠 Analizar Todo con IA"; }
       auditoriaEnCurso = false;
@@ -1079,7 +1251,7 @@ ${JSON.stringify(paquete)}`;
       : (textoIA || "Sin hallazgos adicionales.");
 
     ultimoInformeTexto = [
-      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO V6.66) ===`,
+      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO V6.67) ===`,
       `Fecha: ${new Date().toLocaleString()} | Modelo: ${modeloUsado || "Local"}`,
       `Planta: ${paquete.inventario.totalEquiposFisicos} equipos | Fallas activas: ${paquete.inventario.fallasActivas} | Venc./Agot.: ${paquete.inventario.vencidosOAgotados}`,
       `Rendimiento: Arranque ${paquete.rendimiento.arranqueMs || 0} ms | Equipos ${paquete.rendimiento.ultimoRenderEquiposMs || 0} ms | Clic ${paquete.rendimiento.ultimoClicMs || 0} ms`,
@@ -1120,7 +1292,7 @@ ${JSON.stringify(paquete)}`;
     const texto = ultimoInformeTexto || localStorage.getItem(LAST_REPORT_KEY) || "";
     if (!texto) {
       const paq = recopilarAnomaliasInstantaneas();
-      const base = `=== REPORTE RÁPIDO SYSO V6.66 ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
+      const base = `=== REPORTE RÁPIDO SYSO V6.67 ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
         (paq.anomaliasLocales.map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Sin anomalías.");
       if (navigator.clipboard) navigator.clipboard.writeText(base).then(() => mostrarToastGuardado && mostrarToastGuardado("📋 Reporte rápido copiado"));
       else prompt("Copia el reporte:", base);
@@ -1185,13 +1357,13 @@ ${JSON.stringify(paquete)}`;
     const cardIA = document.getElementById("cardCreatorIA");
     if (!cardIA) return;
 
-    // 1. Ocultar el título largo redundante y dejar uno limpio
     const titHeader = cardIA.querySelector(".acc-title-text");
     if (titHeader) titHeader.textContent = "🤖 Cerebro IA Autónomo y Diagnóstico (Jack Wiens)";
 
-    // 2. Ocultar tarjetas y botones duplicados viejos
-    const viejoAuditor = document.getElementById("panelAuditorIAGeminiV665");
-    if (viejoAuditor) viejoAuditor.remove();
+    ["panelAuditorIAGeminiV665", "panelCerebroIAUnificadoV666"].forEach((oldId) => {
+      const el = document.getElementById(oldId);
+      if (el) el.remove();
+    });
 
     const panelGemelo = document.getElementById("panelGemeloAutonomo");
     const tarjetaSimuladorVieja = panelGemelo ? panelGemelo.closest(".chart-card") : null;
@@ -1200,20 +1372,18 @@ ${JSON.stringify(paquete)}`;
     const btnCopiarViejo = cardIA.querySelector('button[onclick*="copiarInformeDiagnosticoIA"]');
     if (btnCopiarViejo) btnCopiarViejo.classList.add("hidden");
 
-    // Actualizar etiqueta de versión en el Monitor de Velocidad
     const boxVel = document.getElementById("boxTelemetriaTiemposV663");
     if (boxVel) {
       const bTit = boxVel.querySelector("b");
       if (bTit && bTit.textContent.includes("Monitor de Velocidad")) {
-        bTit.textContent = "⚡ Monitor de Velocidad y Tiempos (V6.66)";
+        bTit.textContent = "⚡ Monitor de Velocidad y Tiempos (V6.67)";
       }
     }
 
-    // 3. Crear el único panel unificado de Cerebro IA
-    if (!document.getElementById("panelCerebroIAUnificadoV666") && tarjetaSimuladorVieja && tarjetaSimuladorVieja.parentElement) {
+    if (!document.getElementById("panelCerebroIAUnificadoV667") && tarjetaSimuladorVieja && tarjetaSimuladorVieja.parentElement) {
       const autoOn = pilotoAutomaticoActivo();
       const div = document.createElement("div");
-      div.id = "panelCerebroIAUnificadoV666";
+      div.id = "panelCerebroIAUnificadoV667";
       div.className = "chart-card";
       div.style.cssText = "border:2px solid #6366f1;";
       div.innerHTML = `
@@ -1226,7 +1396,7 @@ ${JSON.stringify(paquete)}`;
         </div>
         <p class="text-muted" style="font-size:11.5px;margin-bottom:8px;">Revisa controles, contradicciones, márgenes de pantalla y salud de la planta en un solo paso. Si detecta anomalías nuevas, te avisa automáticamente.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <button type="button" id="btnAnalizarTodoIAV666" class="btn-small" style="background:#6366f1;flex:1.6;min-width:165px;padding:9px 12px;font-size:12.5px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
+          <button type="button" id="btnAnalizarTodoIAV667" class="btn-small" style="background:#6366f1;flex:1.6;min-width:165px;padding:9px 12px;font-size:12.5px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
           <button type="button" class="btn-small btn-info" style="flex:1;min-width:140px;padding:9px 10px;font-size:12px;" onclick="copiarReporteIAUnificado()">📋 Copiar para Gemini</button>
         </div>
         <div id="resultadoCerebroIAUnificado" class="hidden"></div>
@@ -1253,7 +1423,7 @@ ${JSON.stringify(paquete)}`;
     actualizarAvisoProactivoCreador(paquete);
 
     if (!permitirGemini || !pilotoAutomaticoActivo() || auditoriaEnCurso) return;
-    if (!obtenerLlaveGeminiSeguraV666()) return;
+    if (!obtenerLlaveGeminiSeguraV667()) return;
 
     const ahora = Date.now();
     const ultTS = parseInt(localStorage.getItem(AUTO_LAST_TS_KEY) || "0", 10);
@@ -1268,24 +1438,23 @@ ${JSON.stringify(paquete)}`;
   }
 
   // =========================================================================
-  // 4. INICIALIZACIÓN V6.66
+  // 4. INICIALIZACIÓN V6.67
   // =========================================================================
-  function fijarVersionV666() {
-    document.title = "Gestión SySO V6.66 - Industrial Cloud IA";
+  function fijarVersionV667() {
+    document.title = "Gestión SySO V6.67 - Industrial Cloud IA";
     const badge = document.querySelector(".version-badge");
-    if (badge) badge.innerText = "V6.66";
+    if (badge) badge.innerText = "V6.67";
   }
 
-  function iniciarModuloV666() {
-    asegurarModalEditarHistorial();
+  function iniciarModuloV667() {
+    asegurarModalesEditarHistorial();
     vincularEventosDelegadosHistorial();
     obtenerInputBuscadorHistorial();
-    window.renderHistorial = renderHistorialAgrupadoV666;
+    window.renderHistorial = renderHistorialAgrupadoV667;
 
-    // Mantener la Memoria Evolutiva visible después de cualquier refresco de Ajustes
-    if (typeof window.renderPanelTelemetriaIA === "function" && !window._sysoTelWrapV666) {
+    if (typeof window.renderPanelTelemetriaIA === "function" && !window._sysoTelWrapV667) {
       const origTel = window.renderPanelTelemetriaIA;
-      window._sysoTelWrapV666 = true;
+      window._sysoTelWrapV667 = true;
       window.renderPanelTelemetriaIA = function () {
         const r = origTel.apply(this, arguments);
         unificarPanelCerebroIA();
@@ -1294,10 +1463,9 @@ ${JSON.stringify(paquete)}`;
       };
     }
 
-    // Medir márgenes en silencio cada vez que Jack cambia de pestaña
-    if (typeof window.nav === "function" && !window._sysoNavIAWrapV666) {
+    if (typeof window.nav === "function" && !window._sysoNavIAWrapV667) {
       const origNav = window.nav;
-      window._sysoNavIAWrapV666 = true;
+      window._sysoNavIAWrapV667 = true;
       window.nav = function (vista) {
         const r = origNav.apply(this, arguments);
         if (esCreadorSeguro()) {
@@ -1311,10 +1479,9 @@ ${JSON.stringify(paquete)}`;
       };
     }
 
-    // Registrar telemetría de borrados
-    if (typeof window.borrarRegistroBitacora === "function" && !window._sysoDelWrapV666) {
+    if (typeof window.borrarRegistroBitacora === "function" && !window._sysoDelWrapV667) {
       const origBorrar = window.borrarRegistroBitacora;
-      window._sysoDelWrapV666 = true;
+      window._sysoDelWrapV667 = true;
       window.borrarRegistroBitacora = async function () {
         const dbAntes = (JSON.parse(localStorage.getItem(DB_KEY) || "[]")).length;
         const r = await origBorrar.apply(this, arguments);
@@ -1328,14 +1495,14 @@ ${JSON.stringify(paquete)}`;
       };
     }
 
-    fijarVersionV666();
+    fijarVersionV667();
     unificarPanelCerebroIA();
 
     setTimeout(() => {
-      fijarVersionV666();
+      fijarVersionV667();
       unificarPanelCerebroIA();
       if (document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
-        renderHistorialAgrupadoV666();
+        renderHistorialAgrupadoV667();
       }
       if (esCreadorSeguro()) {
         window.ejecutarRadiografiaMargenesDOM();
@@ -1345,14 +1512,14 @@ ${JSON.stringify(paquete)}`;
 
     setInterval(() => {
       if (!esCreadorSeguro()) return;
-      if (!document.getElementById("panelCerebroIAUnificadoV666")) unificarPanelCerebroIA();
+      if (!document.getElementById("panelCerebroIAUnificadoV667")) unificarPanelCerebroIA();
       if (document.visibilityState === "visible") evaluarVigilanciaAutonoma(true);
     }, 30000);
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloV666, 650));
+    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloV667, 650));
   } else {
-    setTimeout(iniciarModuloV666, 650);
+    setTimeout(iniciarModuloV667, 650);
   }
 })();
