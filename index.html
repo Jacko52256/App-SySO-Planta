@@ -6,7 +6,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <title>Gestión SySO V6.38 - Industrial Cloud IA</title>
+    <title>Gestión SySO V6.71 - Industrial Cloud IA</title>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js"></script>
  <script async src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
@@ -304,7 +304,7 @@
     <!-- CABECERA GLOBAL -->
     <div class="header">
         <div class="header-left">
-            <h2>Gestión SySO <span class="version-badge">V6.38</span></h2>
+            <h2>Gestión SySO <span class="version-badge">V6.71</span></h2>
             <p id="headerInfo" style="font-weight:bold; font-size:12.5px; margin-top:2px;">Sistema Industrial en Nube</p>
             <div id="cloudStatusBadge" class="cloud-badge" onclick="sincronizarDesdeNube(true)">☁️ Conectando a la Nube...</div>
         </div>
@@ -939,6 +939,10 @@ const CFG_KEY = 'SySO_Config_Master';
             return n === 'jack wiens' || n.includes('jack wiens');
         }
 
+        function esAdminActivo(u = usuarioActual) {
+            return !!(esUsuarioCreador(u) || (u && u.rol === 'Admin'));
+        }
+
         function esGrupoComunicacionNombre(nomGrupo) {
             const g = String(nomGrupo || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
             return g.includes('comunica');
@@ -1243,6 +1247,7 @@ const CFG_KEY = 'SySO_Config_Master';
             if(!cfg.gemeloAutonomo) cfg.gemeloAutonomo = { ultimaCorrida: "", ciclos: 0, hallazgos: [], ultimoEstres10000: "", bordesCorregidos: 0 };
             if(!cfg.telemetria) cfg.telemetria = { controlesTotales: 0, tiempoTotalSeg: 0, qrCancelados: 0, cargasManuales: 0, fallasRevertidas: 0, edicionesCanceladas: 0, cambiosPestana: 0, equiposSinQR: {} };
             if(!cfg.telemetria.equiposSinQR) cfg.telemetria.equiposSinQR = {};
+            if(!cfg.sensoresPlanta || typeof cfg.sensoresPlanta !== 'object') cfg.sensoresPlanta = {};
             asegurarEstructuraEmergencias(cfg);
         }
 
@@ -1676,7 +1681,7 @@ const CFG_KEY = 'SySO_Config_Master';
         }
 
         async function finalizarAlertaSOSGlobalPlanta() {
-            if(!esUsuarioCreador()) { apagarMiAlarmaSOS(); return; }
+            if(!esAdminActivo()) { apagarMiAlarmaSOS(); return; }
             if(!confirm("👑 ¿Desea finalizar y apagar la alerta S.O.S. para TODOS los dispositivos de la planta?")) return;
             apagarMiAlarmaSOS();
             try {
@@ -1685,11 +1690,7 @@ const CFG_KEY = 'SySO_Config_Master';
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ active: false, id: 0, finalizadoPor: usuarioActual ? usuarioActual.nombre : 'Jack Wiens', ts: Date.now() })
                 });
-                fetch(`https://ntfy.sh/${SOS_PUSH_TOPIC}`, {
-                    method: 'POST',
-                    headers: { 'Title': 'ALARMA S.O.S. FINALIZADA POR JEFATURA', 'Priority': 'default', 'Tags': 'white_check_mark' },
-                    body: `La alerta S.O.S. fue desactivada globalmente por Jack Wiens.`
-                }).catch(()=>{});
+                // Notificación Push gestionada por Web Push FCM (fcm-sos.js)
             } catch(e){}
             cerrarModalSOS();
             alert("🔕 Alerta S.O.S. finalizada en toda la planta.");
@@ -1720,7 +1721,7 @@ const CFG_KEY = 'SySO_Config_Master';
             }
             const banner = document.getElementById('sosLiveBanner');
             if(banner) {
-                const btnGlobal = esUsuarioCreador()
+                const btnGlobal = esAdminActivo()
                     ? `<button type="button" class="btn-small" style="background:#ffc107; color:#000; padding:10px 16px; font-size:13.5px; border:2px solid #000;" onclick="finalizarAlertaSOSGlobalPlanta()">👑 Apagar S.O.S. en Toda la Planta</button>`
                     : '';
                 banner.innerHTML = `
@@ -1805,7 +1806,7 @@ const CFG_KEY = 'SySO_Config_Master';
                 </div>`;
             }).join('');
 
-            const btnGlobal = esUsuarioCreador()
+            const btnGlobal = esAdminActivo()
                 ? `<button type="button" class="btn btn-dark" style="margin-bottom:12px; padding:10px; font-size:13.5px; border:2px solid #ffc107; color:#ffc107;" onclick="finalizarAlertaSOSGlobalPlanta()">👑 Apagar / Finalizar Alarma S.O.S. Activa (En Toda la Planta)</button>`
                 : '';
 
@@ -1843,11 +1844,7 @@ const CFG_KEY = 'SySO_Config_Master';
             const payloadSOS = { active: true, id: Date.now(), tipo: tipoEmergencia, seccion: sec, reporta: usr, hora: horaStr };
             cerrarModalSOS();
             try {
-                fetch(`https://ntfy.sh/${SOS_PUSH_TOPIC}`, {
-                    method: 'POST',
-                    headers: { 'Title': `ALERTA SOS: ${tipoEmergencia.toUpperCase()}`, 'Priority': 'urgent', 'Tags': 'rotating_light,warning' },
-                    body: `Sector: ${sec} | Reporta: ${usr}. Brigadistas, inicien el protocolo de emergencia!`
-                }).catch(()=>{});
+                // Notificación Push gestionada por Web Push FCM (fcm-sos.js)
                 await fetch(CLOUD_SOS_URL, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadSOS) });
                 verificarSOSActivoEnNube();
             } catch(e) {}
@@ -1901,8 +1898,7 @@ const CFG_KEY = 'SySO_Config_Master';
             localStorage.setItem('SySO_SOS_Guard_Active', 'true');
             iniciarPulsoSilenciosoSegundoPlano();
             actualizarEstadoVisualBotonGuardia();
-            if(navigator.clipboard) { try { await navigator.clipboard.writeText(SOS_PUSH_TOPIC); } catch(e){} }
-            alert(`✅ GUARDIA S.O.S. 24/7 ACTIVADA:\n\n• Canal permanente para app ntfy (copiado al portapapeles):\n${SOS_PUSH_TOPIC}\n\n💡 TIP ANDROID: Para ocultar el cartel fijo "Escuchando por notificaciones" de ntfy sin perder la alarma, mantén presionada esa notificación 2 segundos ➔ Ajustes (⚙️) ➔ apaga solo "Servicio de suscripción".`);
+            alert("✅ Guardia S.O.S. Push 24/7 activada en este dispositivo.");
         }
 // === FIN DE LA PARTE 4 DE 7 ===
 // --- VENCIMIENTOS, INSUMOS DE BOTIQUÍN Y FOTOS DE REFERENCIA ---
@@ -2585,7 +2581,7 @@ const CFG_KEY = 'SySO_Config_Master';
                 lista.innerHTML = '<p class="text-muted" style="text-align:center; padding:15px;">No hay controles registrados para este filtro.</p>'; 
                 return; 
             }
-            const puedeBorrar = esUsuarioCreador();
+            const puedeBorrar = esAdminActivo();
             [...filtrados].reverse().forEach(r => { 
                 const vals = Object.values(r.Controles || {});
                 let isFalla = vals.includes('Falla'); 
@@ -2602,7 +2598,7 @@ const CFG_KEY = 'SySO_Config_Master';
         }
 
         window.borrarRegistroBitacora = async function(uid, id, fecha) { 
-            if(!esUsuarioCreador()) return alert("Solo el creador del sistema (Jack Wiens) puede eliminar registros de auditoría.");
+            if(!esAdminActivo()) return alert("Solo los Administradores pueden eliminar registros del historial.");
             if(!confirm(`¿Eliminar el control del equipo ${id} (${fecha})?`)) return; 
             let db = JSON.parse(localStorage.getItem(DB_KEY) || '[]'); 
             db = db.filter(r => !(r.ID_Equipo === id && r.Fecha === fecha)); 
@@ -2834,7 +2830,7 @@ function descargarInventarioExcelProfesional() {
         }
 
         async function borrarGrupo(grp) { 
-            if(!esUsuarioCreador()) return alert("Por seguridad estructural, solo Jack Wiens puede eliminar grupos.");
+            if(!esAdminActivo()) return alert("Solo los Administradores pueden eliminar grupos.");
             if(grp === 'Todos') return; 
             if(confirm(`¿Borrar grupo ${grp}?`)) { 
                 delete config.grupos[grp]; delete config.prefijos[grp]; 
@@ -2903,7 +2899,7 @@ function descargarInventarioExcelProfesional() {
         }
 
         async function borrarUsuario(id) { 
-            if(!esUsuarioCreador()) return alert("Solo Jack Wiens puede eliminar usuarios del padrón.");
+            if(!esAdminActivo()) return alert("Solo los Administradores pueden eliminar usuarios del padrón.");
             if(config.usuarios.length>1 && confirm("¿Borrar usuario?")) { 
                 config.usuarios = config.usuarios.filter(u=>u.id!==id); 
                 await parchearSubnodoConfigNube(null, { usuarios: config.usuarios });
@@ -2957,7 +2953,7 @@ function descargarInventarioExcelProfesional() {
         }
 
         async function borrarSeccion(sec) { 
-            if(!esUsuarioCreador()) return alert("Por seguridad estructural, solo Jack Wiens puede eliminar secciones de planta.");
+            if(!esAdminActivo()) return alert("Solo los Administradores pueden eliminar secciones de planta.");
             if(confirm(`¿Borrar sección ${sec}?`)) { 
                 config.secciones = config.secciones.filter(s=>s!==sec); 
                 if(config.prefijosSeccion) delete config.prefijosSeccion[sec];
@@ -3146,7 +3142,7 @@ function descargarInventarioExcelProfesional() {
         }
 
         async function borrarQR(id) { 
-            if(!esUsuarioCreador()) return alert("Solo Jack Wiens puede eliminar equipos del inventario maestro.");
+            if(!esAdminActivo()) return alert("Solo los Administradores pueden eliminar equipos del inventario.");
             if(confirm(`¿Borrar equipo ${id} de toda la planta?`)) { 
                 delete config.equipos[id]; 
                 if(config.fallas) delete config.fallas[id];
@@ -3160,7 +3156,7 @@ function descargarInventarioExcelProfesional() {
         function descargarUnicoQR() { const a = document.createElement('a'); a.href = document.getElementById('qrGenerado').toDataURL('image/png'); a.download = 'QR_' + document.getElementById('lblQR').innerText.split(' - ')[0] + '.png'; a.click(); }
 
         function renderListas() {
-            const soyCreador = esUsuarioCreador();
+            const soyCreador = esAdminActivo();
             const lG = document.getElementById('listaGrupos'); if(lG) lG.innerHTML = ''; 
             Object.keys(config.grupos).sort(sortNatural).forEach(g => { 
                 if(g!=='Todos' && lG) {
@@ -6370,7 +6366,7 @@ function descargarInventarioExcelProfesional() {
             if(apiKey) {
                 box.innerHTML = `<div style="color:var(--primary); font-weight:bold;">⚡ Analizando con Gemini...</div>`;
                 try {
-                    const prompt = `ERES EL CEREBRO IA DE "GESTIÓN SySO V6.59". Usuario: ${nomU} (${usuarioActual?usuarioActual.rol:'Inspector'}). Secciones habilitadas: ${(usuarioActual&&usuarioActual.secciones||[]).join(', ')}. Grupos habilitados: ${(usuarioActual&&usuarioActual.grupo||[]).join(', ')}. Total planta: ${rad.totalFisicos} equipos + 4 Comunicación. Matriz: ${JSON.stringify(rad.matrizSeccionGrupo)}. Responde directo en español (máx 85 palabras) a: "${texto}"`;
+                    const prompt = `ERES EL CEREBRO IA DE "GESTIÓN SySO ${window.SYSO_APP_VERSION || "V6.71"}". Usuario: ${nomU} (${usuarioActual?usuarioActual.rol:'Inspector'}). Secciones habilitadas: ${(usuarioActual&&usuarioActual.secciones||[]).join(', ')}. Grupos habilitados: ${(usuarioActual&&usuarioActual.grupo||[]).join(', ')}. Total planta: ${rad.totalFisicos} equipos + 4 Comunicación. Matriz: ${JSON.stringify(rad.matrizSeccionGrupo)}. Responde directo en español (máx 85 palabras) a: "${texto}"`;
                     for(const mod of ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash']) {
                         const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 6000);
                         const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent?key=${encodeURIComponent(apiKey)}`, {
@@ -6415,9 +6411,10 @@ function descargarInventarioExcelProfesional() {
         };
 
         document.addEventListener('DOMContentLoaded', () => {
-            document.title = "Gestión SySO V6.59 - Industrial Cloud IA";
+            const verAct = window.SYSO_APP_VERSION || 'V6.71';
+            document.title = `Gestión SySO ${verAct} - Industrial Cloud IA`;
             const badgeVer = document.querySelector('.version-badge');
-            if(badgeVer) badgeVer.innerText = 'V6.59';
+            if(badgeVer) badgeVer.innerText = verAct;
 
             migrarDatosLegados();
             blindarAlmacenamientoPersistente();
@@ -6472,8 +6469,95 @@ function descargarInventarioExcelProfesional() {
             }, 30000);
         });
 </script>
-    <script src="./fcm-sos.js?v=669"></script>
-    <script src="./avisos-syso.js?v=669"></script>
-    <script src="./historial-ia.js?v=670"></script>
+    <script>
+        // =========================================================================
+        // AUTO-CARGADOR CENTRAL DE VERSIÓN (LEE version.json — SIN EDITAR index.html)
+        // =========================================================================
+        (function () {
+            const VER_CACHE_KEY = "SySO_Version_Meta_Cache";
+            const FALLBACK_META = {
+                version: "V6.71",
+                build: "671",
+                modules: ["fcm-sos.js", "avisos-syso.js", "historial-ia.js"]
+            };
+
+            window.aplicarEtiquetaVersionSySO = function (verStr) {
+                const v = verStr || window.SYSO_APP_VERSION || FALLBACK_META.version;
+                window.SYSO_APP_VERSION = v;
+                document.title = `Gestión SySO ${v} - Industrial Cloud IA`;
+                const badge = document.querySelector(".version-badge");
+                if (badge) badge.innerText = v;
+            };
+
+            function leerCacheMeta() {
+                try {
+                    const saved = JSON.parse(localStorage.getItem(VER_CACHE_KEY) || "null");
+                    if (saved && saved.version && saved.build && Array.isArray(saved.modules)) return saved;
+                } catch (e) {}
+                return FALLBACK_META;
+            }
+
+            async function obtenerMetaVersionActual() {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 2500);
+                try {
+                    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store", signal: ctrl.signal });
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && data.version && data.build && Array.isArray(data.modules)) {
+                            try { localStorage.setItem(VER_CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+                            return data;
+                        }
+                    }
+                } catch (e) {} finally {
+                    clearTimeout(timer);
+                }
+                return leerCacheMeta();
+            }
+
+            function cargarScriptSecuencial(src) {
+                return new Promise((resolve) => {
+                    const s = document.createElement("script");
+                    s.src = src;
+                    s.async = false;
+                    s.onload = () => resolve(true);
+                    s.onerror = () => resolve(false);
+                    document.body.appendChild(s);
+                });
+            }
+
+            async function arrancarModulosSySO() {
+                const meta = await obtenerMetaVersionActual();
+                window.SYSO_APP_VERSION = meta.version;
+                window.SYSO_APP_BUILD = String(meta.build);
+                window.aplicarEtiquetaVersionSySO(meta.version);
+
+                for (let i = 0; i < meta.modules.length; i++) {
+                    const mod = String(meta.modules[i] || "").trim();
+                    if (!mod) continue;
+                    await cargarScriptSecuencial(`./${mod}?v=${encodeURIComponent(meta.build)}`);
+                }
+                window.aplicarEtiquetaVersionSySO(meta.version);
+            }
+
+            // Verificar en segundo plano si se publicó una nueva versión mientras la app estaba abierta
+            document.addEventListener("visibilitychange", async () => {
+                if (document.visibilityState !== "visible") return;
+                try {
+                    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    if (data && data.build && window.SYSO_APP_BUILD && String(data.build) !== String(window.SYSO_APP_BUILD)) {
+                        try { localStorage.setItem(VER_CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+                        if (typeof mostrarToastGuardado === "function") {
+                            mostrarToastGuardado(`🆕 Nueva versión ${data.version} disponible — se aplicará al reabrir`);
+                        }
+                    }
+                } catch (e) {}
+            });
+
+            arrancarModulosSySO();
+        })();
+    </script>
 </body>
 </html>

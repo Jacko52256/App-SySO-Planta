@@ -1,6 +1,6 @@
 {
   "name": "SySO Planta Industrial",
-  "short_name": "App SySO V3",
+  "short_name": "Gestión SySO",
   "description": "Sistema de Trazabilidad de Brigadas y Generador QR",
   "start_url": "./index.html",
   "display": "standalone",

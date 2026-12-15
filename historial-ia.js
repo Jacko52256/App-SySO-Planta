@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO HISTORIAL AGRUPADO + PERMISOS ADMIN + BLINDAJE MODALES + IA (V6.69)
+// MÓDULO HISTORIAL AGRUPADO + PERMISOS ADMIN + SENSORES GLOBALES + IA (Auto-Versión)
 // =========================================================================
 (function () {
   const FB_URL = "https://syso-industrial-default-rtdb.firebaseio.com";
@@ -7,7 +7,7 @@
   const AUTO_LAST_TS_KEY = "SySO_IA_AutoLastTS";
   const AUTO_LAST_SIG_KEY = "SySO_IA_AutoLastSig";
   const ACK_SIG_KEY = "SySO_IA_AckAnomaliaSig";
-  const LAST_REPORT_KEY = "SySO_IA_UltimoReporteV669";
+  const LAST_REPORT_KEY = "SySO_IA_UltimoReporteV670";
 
   const PALABRAS_FALLA_BASE = [
     "obstruido", "obstruida", "roto", "rota", "danado", "danada", "vencido", "vencida",
@@ -31,6 +31,13 @@
   let anomaliasMargenPorVista = {};
   let auditoriaEnCurso = false;
   let mapaAccionesIA = {};
+  const SENSOR_PENDING_EXIT_KEY = "SySO_Sensor_PendingExit_V670";
+  let sensoresPlantaNube = [];
+  let enviosSensorLocal = {};
+  let ventanaEnviosSensor = [];
+  let guardadoRecienteTS = 0;
+  let ultimoLatidoVisibleTS = Date.now();
+  let sensoresInstalados = false;
 
   function escHtml(str) {
     return String(str == null ? "" : str)
@@ -136,8 +143,8 @@
         lista.parentElement.insertBefore(inp, lista);
       }
     }
-    if (inp && !inp.dataset.boundV669) {
-      inp.dataset.boundV669 = "1";
+    if (inp && !inp.dataset.boundV670) {
+      inp.dataset.boundV670 = "1";
       inp.removeAttribute("onkeyup");
       inp.removeAttribute("oninput");
       let t = null;
@@ -253,7 +260,7 @@
     }).join("");
   }
 
-  function renderHistorialAgrupadoV669() {
+  function renderHistorialAgrupadoV670() {
     if (typeof obtenerRegistrosFiltradosHistorial !== "function") return;
     const fEst = document.getElementById("filtroHistEstado") ? document.getElementById("filtroHistEstado").value : "ALL";
     const inpBusq = obtenerInputBuscadorHistorial();
@@ -354,8 +361,8 @@
 
   function vincularEventosDelegadosHistorial() {
     const lista = document.getElementById("listaBitacora");
-    if (!lista || lista.dataset.delegadoV669) return;
-    lista.dataset.delegadoV669 = "1";
+    if (!lista || lista.dataset.delegadoV670) return;
+    lista.dataset.delegadoV670 = "1";
 
     lista.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-hact]");
@@ -763,6 +770,7 @@
     r.EditadoFecha = reloj.fechaHora;
     r.synced = false;
 
+    guardadoRecienteTS = Date.now();
     if (btn) { btn.disabled = true; btn.innerText = "⏳ Guardando..."; }
 
     try {
@@ -803,13 +811,13 @@
 
     if (btn) { btn.disabled = false; btn.innerText = "💾 Guardar Cambios"; }
     cerrarModalEditarHistorial();
-    renderHistorialAgrupadoV669();
+    renderHistorialAgrupadoV670();
     evaluarVigilanciaAutonoma(false);
     if (typeof mostrarToastGuardado === "function") mostrarToastGuardado(`✅ Control de ${r.ID_Equipo} actualizado`);
   };
 
   // =========================================================================
-  // 3. ACCIONES DIRECTAS DE SALTO Y DELEGACIÓN DESDE EL CEREBRO IA (V6.69)
+  // 3. ACCIONES DIRECTAS DE SALTO Y DELEGACIÓN DESDE EL CEREBRO IA (V6.70)
   // =========================================================================
   window.irDirectoAEquipoIA = function (idEquipo, modo = "EDITAR_EQ") {
     if (!idEquipo || typeof config === "undefined" || !config.equipos || !config.equipos[idEquipo]) {
@@ -871,7 +879,7 @@
     setTimeout(() => {
       const inp = obtenerInputBuscadorHistorial();
       if (inp && idEquipo) inp.value = idEquipo;
-      renderHistorialAgrupadoV669();
+      renderHistorialAgrupadoV670();
       if (abrirEditor && reg) {
         setTimeout(() => abrirModalEditarHistorial(reg.uid || "", reg.ID_Equipo, reg.Fecha), 220);
       }
@@ -987,9 +995,9 @@
   }
 
   // =========================================================================
-  // 4. CEREBRO IA UNIFICADO + VIGILANCIA AUTÓNOMA + APRENDIZAJE REAL (V6.69)
+  // 4. CEREBRO IA UNIFICADO + VIGILANCIA AUTÓNOMA + APRENDIZAJE REAL (V6.70)
   // =========================================================================
-  function obtenerLlaveGeminiSeguraV669() {
+  function obtenerLlaveGeminiSeguraV670() {
     try {
       if (typeof obtenerLlaveGeminiDesencriptada === "function") {
         const k = obtenerLlaveGeminiDesencriptada();
@@ -1072,6 +1080,411 @@
     const unicos = [...new Set(hallazgos)].slice(0, 15);
     anomaliasMargenPorVista[nombreVista] = unicos;
     return { pantalla: `${anchoVentana}x${altoVentana}px`, vistaActiva: nombreVista, elementosRevisados: revisados, problemas: unicos };
+  };
+
+  // =========================================================================
+  // 4B. SENSORES GLOBALES EN TODOS LOS USUARIOS (MÁRGENES, TRABAS, ERRORES, SALIDAS)
+  // =========================================================================
+  function hashCortoSensor(str) {
+    let h = 2166136261;
+    const s = String(str || "");
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return "EVT_" + (h >>> 0).toString(36);
+  }
+
+  function obtenerInfoDispositivoSensor() {
+    const ua = navigator.userAgent || "";
+    let os = "PC";
+    if (/Android/i.test(ua)) os = "Android";
+    else if (/iPhone|iPad|iPod/i.test(ua)) os = "iPhone/iOS";
+    else if (/Windows/i.test(ua)) os = "PC Windows";
+    else if (/Mac/i.test(ua)) os = "Mac";
+    const modo = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone
+      ? "App"
+      : "Web";
+    return {
+      os,
+      modo,
+      pantalla: `${window.innerWidth}x${window.innerHeight}px`,
+      etiqueta: `${os} (${modo}) ${window.innerWidth}x${window.innerHeight}px`
+    };
+  }
+
+  function obtenerNombreVistaActiva() {
+    const v = document.querySelector(".view.active");
+    return v ? v.id.replace("view-", "") : "inicio";
+  }
+
+  function obtenerNombreUsuarioSensor() {
+    const u = usuarioActivo();
+    if (u && u.nombre) return u.nombre;
+    return localStorage.getItem("SySO_LastDeviceUser") || "Sin sesión";
+  }
+
+  function enviarEventoSensorANube(tipo, modulo, detalle, claveExtra = "", usarKeepalive = false) {
+    try {
+      const usuario = obtenerNombreUsuarioSensor();
+      const disp = obtenerInfoDispositivoSensor();
+      const detalleLimpio = String(detalle || "").replace(/\s+/g, " ").trim().slice(0, 220);
+      if (!detalleLimpio) return;
+
+      const firmaKey = hashCortoSensor(`${usuario}|${tipo}|${modulo}|${claveExtra || detalleLimpio.slice(0, 80)}`);
+      const ahora = Date.now();
+
+      // Antispam: máximo 1 envío cada 45s por mismo evento y máximo 8 envíos cada 5 min
+      const prev = enviosSensorLocal[firmaKey];
+      if (prev && (ahora - prev.ts) < 45000 && !usarKeepalive) {
+        prev.veces = (prev.veces || 1) + 1;
+        return;
+      }
+      ventanaEnviosSensor = ventanaEnviosSensor.filter((t) => (ahora - t) < 5 * 60 * 1000);
+      if (ventanaEnviosSensor.length >= 8 && !usarKeepalive) return;
+      ventanaEnviosSensor.push(ahora);
+
+      const veces = (prev ? prev.veces : 0) + 1;
+      enviosSensorLocal[firmaKey] = { ts: ahora, veces };
+
+      const fechaStr = typeof obtenerFechaHoraEstandar === "function"
+        ? obtenerFechaHoraEstandar().fechaHora
+        : new Date().toLocaleString();
+
+      const payload = {
+        id: firmaKey,
+        tipo,
+        modulo: String(modulo || obtenerNombreVistaActiva()),
+        detalle: detalleLimpio,
+        usuario,
+        rol: (usuarioActivo() && usuarioActivo().rol) || "Sin sesión",
+        dispositivo: disp.etiqueta,
+        pantalla: disp.pantalla,
+        version: (window.SYSO_APP_VERSION || "V6.71"),
+        veces,
+        fecha: fechaStr,
+        ts: ahora
+      };
+
+      fetch(`${FB_URL}/syso_master_config/sensoresPlanta/${encodeURIComponent(firmaKey)}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        keepalive: !!usarKeepalive
+      }).catch(() => {});
+
+      if (typeof config !== "undefined" && config) {
+        if (!config.sensoresPlanta || typeof config.sensoresPlanta !== "object") config.sensoresPlanta = {};
+        config.sensoresPlanta[firmaKey] = payload;
+      }
+      // Reflejar inmediatamente en la sesión local si es Jack Wiens
+      if (esCreadorSeguro()) {
+        const idx = sensoresPlantaNube.findIndex((x) => x.id === firmaKey);
+        if (idx >= 0) sensoresPlantaNube[idx] = payload;
+        else sensoresPlantaNube.unshift(payload);
+      }
+    } catch (e) {}
+  }
+
+  function detectarTrabajoSinGuardarEnCurso() {
+    if ((Date.now() - guardadoRecienteTS) < 4000) return null;
+
+    // 1. Editor de Historial abierto
+    const modHist = document.getElementById("modalEditarHistorialSySO");
+    if (modHist && !modHist.classList.contains("hidden") && registroEnEdicion) {
+      return {
+        modulo: "historial",
+        contexto: `Editando control de ${registroEnEdicion.idEquipo} sin guardar`,
+        clave: `edit_hist_${registroEnEdicion.idEquipo}`
+      };
+    }
+
+    // 2. Control de equipo abierto con datos ingresados o equipo cargado
+    const vistaCtrl = document.getElementById("view-control");
+    const idEqEl = document.getElementById("idEquipo");
+    const zonaInf = document.getElementById("zonaInferiorControl");
+    if (vistaCtrl && vistaCtrl.classList.contains("active") && idEqEl && idEqEl.value && zonaInf && !zonaInf.classList.contains("hidden")) {
+      const obs = (document.getElementById("observaciones") && document.getElementById("observaciones").value.trim()) || "";
+      const tieneFoto = typeof fotoActualBase64 !== "undefined" && !!fotoActualBase64;
+      const hayFallaMarcada = !!document.querySelector('#view-control select[id^="dynChk_"] option:checked[value="Falla"]');
+      if (obs || tieneFoto || hayFallaMarcada) {
+        return {
+          modulo: "control",
+          contexto: `Control de ${idEqEl.value} abierto con datos/foto sin guardar`,
+          clave: `ctrl_${idEqEl.value}`
+        };
+      }
+    }
+
+    // 3. Formulario de Alta/Edición de Equipo abierto con campos llenos
+    const accAlta = document.getElementById("accFormAltaQR");
+    if (accAlta && accAlta.classList.contains("active")) {
+      const ubi = (document.getElementById("qrUbicacion") && document.getElementById("qrUbicacion").value.trim()) || "";
+      const tip = (document.getElementById("qrTipo") && document.getElementById("qrTipo").value.trim()) || "";
+      if (ubi || tip) {
+        return {
+          modulo: "equipos",
+          contexto: `Formulario de registro/edición de equipo con datos sin guardar`,
+          clave: "alta_eq"
+        };
+      }
+    }
+
+    // 4. Redactor de Aviso abierto con texto
+    const detAv = document.getElementById("detailsNuevoAvisoSySO");
+    const modAv = document.getElementById("modalNotificacionesSySO");
+    if (modAv && !modAv.classList.contains("hidden") && detAv && detAv.open) {
+      const tAv = (document.getElementById("avisoTituloInput") && document.getElementById("avisoTituloInput").value.trim()) || "";
+      const cAv = (document.getElementById("avisoCuerpoInput") && document.getElementById("avisoCuerpoInput").value.trim()) || "";
+      if (tAv || cAv) {
+        return {
+          modulo: "avisos",
+          contexto: `Redacción de aviso "${tAv.slice(0, 30)}" sin enviar`,
+          clave: "aviso_draft"
+        };
+      }
+    }
+    return null;
+  }
+
+  function ejecutarSensorMargenesTodos(vistaNombre) {
+    try {
+      const u = usuarioActivo();
+      if (!u) return;
+      const rad = window.ejecutarRadiografiaMargenesDOM();
+      if (rad && Array.isArray(rad.problemas) && rad.problemas.length > 0) {
+        const topProbs = rad.problemas.slice(0, 3).join(" | ");
+        enviarEventoSensorANube(
+          "MARGEN_UX",
+          vistaNombre || rad.vistaActiva || obtenerNombreVistaActiva(),
+          topProbs,
+          `margen_${rad.vistaActiva}_${rad.pantalla}`
+        );
+      }
+    } catch (e) {}
+  }
+
+  function instalarSensoresGlobalesPlanta() {
+    if (sensoresInstalados) return;
+    sensoresInstalados = true;
+
+    // 0. Recuperar salida inesperada pendiente de la sesión anterior (si la app se cerró de golpe)
+    try {
+      const pendRaw = localStorage.getItem(SENSOR_PENDING_EXIT_KEY);
+      if (pendRaw) {
+        localStorage.removeItem(SENSOR_PENDING_EXIT_KEY);
+        const pend = JSON.parse(pendRaw);
+        if (pend && pend.ts && (Date.now() - pend.ts) < 24 * 60 * 60 * 1000) {
+          enviarEventoSensorANube("SALIDA_INESPERADA", pend.modulo, pend.detalle, pend.clave);
+        }
+      }
+    } catch (e) {}
+
+    // 1. Sensor de Errores JS y Promesas no controladas
+    window.addEventListener("error", (ev) => {
+      try {
+        const msg = String((ev && ev.message) || "").trim();
+        if (!msg || msg === "Script error.") return;
+        const src = ev.filename ? String(ev.filename).split("/").pop() : "app";
+        const lin = ev.lineno ? `:${ev.lineno}` : "";
+        enviarEventoSensorANube("ERROR_JS", obtenerNombreVistaActiva(), `${msg} (${src}${lin})`, msg.slice(0, 60));
+      } catch (e) {}
+    });
+
+    window.addEventListener("unhandledrejection", (ev) => {
+      try {
+        const r = ev && ev.reason;
+        const msg = String((r && r.message) || r || "").trim();
+        if (!msg || /AbortError|The user aborted|Failed to fetch|NetworkError/i.test(msg)) return;
+        enviarEventoSensorANube("ERROR_JS", obtenerNombreVistaActiva(), `Promesa fallida: ${msg}`, msg.slice(0, 60));
+      } catch (e) {}
+    });
+
+    // 2. Sensor de Trabas / Clics Lentos (> 650 ms para responder)
+    document.addEventListener("click", (ev) => {
+      try {
+        if (!usuarioActivo()) return;
+        const target = ev.target && ev.target.closest ? ev.target.closest("button, .accordion-header, .sub-grupo-header, .tab-btn") : null;
+        if (!target) return;
+        const t0 = performance.now();
+        const etiqueta = (target.innerText || target.id || target.tagName).replace(/\s+/g, " ").trim().slice(0, 36);
+        const vista = obtenerNombreVistaActiva();
+        requestAnimationFrame(() => {
+          const dt = Math.round(performance.now() - t0);
+          if (dt > 650) {
+            enviarEventoSensorANube(
+              "TRABA_UI",
+              vista,
+              `Botón "${etiqueta}" tardó ${dt} ms en responder`,
+              `click_${vista}_${etiqueta}`
+            );
+          }
+        });
+      } catch (e) {}
+    }, { passive: true });
+
+    // 3. Sensor de Congelamientos del hilo principal (latido cada 4s solo con pantalla visible)
+    ultimoLatidoVisibleTS = Date.now();
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        ultimoLatidoVisibleTS = Date.now();
+      } else {
+        const trabajo = detectarTrabajoSinGuardarEnCurso();
+        if (trabajo && usuarioActivo()) {
+          try {
+            localStorage.setItem(SENSOR_PENDING_EXIT_KEY, JSON.stringify({
+              modulo: trabajo.modulo,
+              detalle: `App minimizada/cerrada con trabajo pendiente: ${trabajo.contexto}`,
+              clave: `hide_${trabajo.clave}`,
+              ts: Date.now()
+            }));
+          } catch (e) {}
+        }
+      }
+    });
+
+    setInterval(() => {
+      if (document.visibilityState !== "visible") {
+        ultimoLatidoVisibleTS = Date.now();
+        return;
+      }
+      const ahora = Date.now();
+      const demora = ahora - ultimoLatidoVisibleTS;
+      ultimoLatidoVisibleTS = ahora;
+      if (demora > 6500 && usuarioActivo()) {
+        const congeladoSeg = ((demora - 4000) / 1000).toFixed(1);
+        enviarEventoSensorANube(
+          "TRABA_UI",
+          obtenerNombreVistaActiva(),
+          `Interfaz congelada ~${congeladoSeg}s en módulo ${obtenerNombreVistaActiva()}`,
+          `freeze_${obtenerNombreVistaActiva()}`
+        );
+      }
+    }, 4000);
+
+    // 4. Sensor de Salidas Inesperadas (cierre de pestaña / botón Atrás con trabajo sin guardar)
+    window.addEventListener("pagehide", () => {
+      const trabajo = detectarTrabajoSinGuardarEnCurso();
+      if (trabajo && usuarioActivo()) {
+        enviarEventoSensorANube(
+          "SALIDA_INESPERADA",
+          trabajo.modulo,
+          `Cierre repentino de la app: ${trabajo.contexto}`,
+          `exit_${trabajo.clave}`,
+          true
+        );
+      }
+    });
+
+    window.addEventListener("popstate", () => {
+      const trabajo = detectarTrabajoSinGuardarEnCurso();
+      if (trabajo && usuarioActivo()) {
+        enviarEventoSensorANube(
+          "SALIDA_INESPERADA",
+          trabajo.modulo,
+          `Pulsó botón Atrás del equipo con ${trabajo.contexto}`,
+          `back_${trabajo.clave}`
+        );
+      }
+    });
+
+    // 5. Sensor de cambio de orientación o tamaño de pantalla
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => ejecutarSensorMargenesTodos(obtenerNombreVistaActiva()), 850);
+    }, { passive: true });
+
+    // Envolver guardarRegistro para evitar falsos positivos al guardar un control
+    if (typeof window.guardarRegistro === "function" && !window._sysoSaveSensorWrapV670) {
+      const origSave = window.guardarRegistro;
+      window._sysoSaveSensorWrapV670 = true;
+      window.guardarRegistro = async function () {
+        guardadoRecienteTS = Date.now();
+        try { localStorage.removeItem(SENSOR_PENDING_EXIT_KEY); } catch (e) {}
+        return await origSave.apply(this, arguments);
+      };
+    }
+  }
+
+  async function cargarSensoresPlantaDesdeNube() {
+    if (!esCreadorSeguro()) return [];
+    try {
+      const res = await fetch(`${FB_URL}/syso_master_config/sensoresPlanta.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return sensoresPlantaNube;
+      const data = (await res.json()) || {};
+      const lista = Object.values(data)
+        .filter((x) => x && x.id && x.detalle)
+        .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+      // Auto-poda en Firebase si supera 50 registros históricos de sensores
+      if (lista.length > 40) {
+        const sobrantes = lista.slice(40);
+        sobrantes.forEach((ev) => {
+          fetch(`${FB_URL}/syso_master_config/sensoresPlanta/${encodeURIComponent(ev.id)}.json`, { method: "DELETE" }).catch(() => {});
+        });
+      }
+      sensoresPlantaNube = lista.slice(0, 40);
+    } catch (e) {}
+    return sensoresPlantaNube;
+  }
+
+  window.resolverEventoSensorIA = async function (idEvento) {
+    if (!esCreadorSeguro() || !idEvento) return;
+    sensoresPlantaNube = sensoresPlantaNube.filter((x) => x.id !== idEvento);
+    if (typeof config !== "undefined" && config && config.sensoresPlanta) delete config.sensoresPlanta[idEvento];
+    try {
+      await fetch(`${FB_URL}/syso_master_config/sensoresPlanta/${encodeURIComponent(idEvento)}.json`, { method: "DELETE" });
+    } catch (e) {}
+    const paq = recopilarAnomaliasInstantaneas();
+    actualizarAvisoProactivoCreador(paq);
+    renderResultadoPanelUnificado(
+      paq,
+      ultimoDiagnosticoObj ? ultimoDiagnosticoObj.parsed : null,
+      ultimoDiagnosticoObj ? ultimoDiagnosticoObj.textoIA : "",
+      ultimoDiagnosticoObj ? ultimoDiagnosticoObj.modeloUsado : "",
+      false
+    );
+    if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("✅ Reporte de sensor marcado como resuelto");
+  };
+
+  window.limpiarTodosSensoresIA = async function () {
+    if (!esCreadorSeguro()) return;
+    if (!confirm("🧹 ¿Limpiar todos los reportes de sensores de planta ya revisados?")) return;
+    sensoresPlantaNube = [];
+    if (typeof config !== "undefined" && config) config.sensoresPlanta = {};
+    try {
+      await fetch(`${FB_URL}/syso_master_config/sensoresPlanta.json`, { method: "DELETE" });
+    } catch (e) {}
+    const paq = recopilarAnomaliasInstantaneas();
+    actualizarAvisoProactivoCreador(paq);
+    renderResultadoPanelUnificado(
+      paq,
+      ultimoDiagnosticoObj ? ultimoDiagnosticoObj.parsed : null,
+      ultimoDiagnosticoObj ? ultimoDiagnosticoObj.textoIA : "",
+      ultimoDiagnosticoObj ? ultimoDiagnosticoObj.modeloUsado : "",
+      false
+    );
+    if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("🧹 Sensores de planta limpiados");
+  };
+
+  window.copiarReporteSensoresPlantaIA = function () {
+    const lista = sensoresPlantaNube || [];
+    if (lista.length === 0) return alert("✅ No hay reportes activos de sensores en toda la planta.");
+    const texto = [
+      `=== REPORTE DE SENSORES DE TODA LA PLANTA (SySO ${window.SYSO_APP_VERSION || "V6.71"}) ===`,
+      `Total incidentes activos: ${lista.length}`,
+      ``
+    ].concat(lista.map((e, i) =>
+      `${i + 1}. [${e.tipo} | ${e.modulo}] Usuario: ${e.usuario} (${e.dispositivo}) | Veces: ${e.veces || 1}x | Fecha: ${e.fecha}\n   Detalle: ${e.detalle}`
+    )).join("\n");
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(texto)
+        .then(() => typeof mostrarToastGuardado === "function" && mostrarToastGuardado("📋 Reporte de sensores copiado — listo para pegar en Gemini"))
+        .catch(() => prompt("Copia el reporte de sensores:", texto));
+    } else {
+      prompt("Copia el reporte de sensores:", texto);
+    }
   };
 
   function recopilarAnomaliasInstantaneas() {
@@ -1174,14 +1587,24 @@
       anomalias.push({ tipo: "MEMORIA", modulo: "Sistema", detalle: `Memoria local alta (${perf.localStorageKB} KB)` });
     }
 
+    // Sumar reportes reales captados por los sensores en teléfonos/PCs de otros usuarios
+    (sensoresPlantaNube || []).slice(0, 20).forEach((ev) => {
+      anomalias.push({
+        tipo: `SENSOR_${ev.tipo}`,
+        modulo: ev.modulo || "App",
+        detalle: `[${ev.usuario} • ${ev.pantalla || ev.dispositivo}] ${ev.detalle}${ev.veces > 1 ? ` (${ev.veces}x)` : ""}`
+      });
+    });
+
     const firma = anomalias.map((a) => `${a.tipo}:${a.detalle}`).sort().join("|");
 
     return {
-      version: "V6.69",
+      version: (window.SYSO_APP_VERSION || "V6.71"),
       mesAnalizado: mesActual,
       firmaAnomalias: firma,
       anomaliasLocales: anomalias,
       detallesAccionables: {
+        sensoresPlanta: sensoresPlantaNube.slice(0, 30),
         contradicciones: contradiccionesLista,
         sinUbicacion: equiposSinUbicacion,
         fallasActivas: fallasActivasLista,
@@ -1360,7 +1783,7 @@
     } catch (e) {}
 
     if (huboCambio && document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
-      renderHistorialAgrupadoV669();
+      renderHistorialAgrupadoV670();
     }
     renderMemoriaEvolutivaVisible();
   }
@@ -1378,6 +1801,40 @@
     mapaAccionesIA = {};
     const det = paquete.detallesAccionables || {};
     const bloques = [];
+
+    // 0. Sensores globales de toda la planta (Márgenes, Trabas, Errores JS y Salidas inesperadas de TODOS los usuarios)
+    if (det.sensoresPlanta && det.sensoresPlanta.length > 0) {
+      const iconMap = {
+        MARGEN_UX: { ico: "📐", nom: "Margen/Corte", col: "#7c3aed" },
+        TRABA_UI: { ico: "🐢", nom: "Traba/Lentitud", col: "#d97706" },
+        ERROR_JS: { ico: "💥", nom: "Error Técnico", col: "#dc2626" },
+        SALIDA_INESPERADA: { ico: "🚪", nom: "Salida sin guardar", col: "#0284c7" }
+      };
+      const filasSens = det.sensoresPlanta.map((ev) => {
+        const m = iconMap[ev.tipo] || { ico: "📡", nom: ev.tipo || "Sensor", col: "#4f46e5" };
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed var(--border);">
+            <div style="flex:1;min-width:190px;font-size:11.5px;line-height:1.35;">
+              <span style="background:${m.col};color:#fff;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:bold;">${m.ico} ${m.nom}</span>
+              <b> ${escHtml(ev.usuario)}</b> <small class="text-muted">(${escHtml(ev.dispositivo || ev.pantalla || "")})</small>
+              ${ev.veces > 1 ? `<span style="background:#fee2e2;color:#b91c1c;padding:1px 5px;border-radius:5px;font-size:10px;font-weight:bold;">${ev.veces}x</span>` : ""}
+              <br><b>[${escHtml(ev.modulo)}]</b> ${escHtml(ev.detalle)}
+              <br><small class="text-muted">🕒 ${escHtml(ev.fecha || "")}</small>
+            </div>
+            <button type="button" class="btn-small btn-success" style="padding:3px 8px;font-size:10.5px;" onclick="resolverEventoSensorIA('${escHtml(ev.id)}')">✅ Resuelto</button>
+          </div>`;
+      }).join("");
+
+      bloques.push(`
+        <details style="background:var(--card-bg);border:1.5px solid #4f46e5;border-left:5px solid #4f46e5;border-radius:8px;padding:8px 10px;margin-top:8px;" open>
+          <summary style="font-weight:bold;font-size:12px;color:#4f46e5;cursor:pointer;">📡 Sensores de Toda la Planta (${det.sensoresPlanta.length} reporte(s) de usuarios)</summary>
+          <div style="margin-top:4px;max-height:260px;overflow-y:auto;">${filasSens}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn-small btn-info" style="padding:4px 9px;font-size:11px;" onclick="copiarReporteSensoresPlantaIA()">📋 Copiar para Gemini</button>
+            <button type="button" class="btn-small btn-dark" style="padding:4px 9px;font-size:11px;" onclick="limpiarTodosSensoresIA()">🧹 Limpiar todos</button>
+          </div>
+        </details>`);
+    }
 
     // 1. Equipos sin ubicación (con código exacto, botón directo a editar y delegación)
     if (det.sinUbicacion && det.sinUbicacion.length > 0) {
@@ -1575,7 +2032,7 @@
   window.ejecutarCerebroIAUnificado = async function (silencioso = false) {
     if (auditoriaEnCurso) return;
     auditoriaEnCurso = true;
-    const btn = document.getElementById("btnAnalizarTodoIAV669");
+    const btn = document.getElementById("btnAnalizarTodoIAV670");
     if (btn && !silencioso) {
       btn.disabled = true;
       btn.innerText = "⏳ Analizando app, datos y márgenes...";
@@ -1588,12 +2045,13 @@
     } catch (e) {}
 
     window.ejecutarRadiografiaMargenesDOM();
+    await cargarSensoresPlantaDesdeNube();
     const paquete = recopilarAnomaliasInstantaneas();
     actualizarAvisoProactivoCreador(paquete);
 
-    const apiKey = obtenerLlaveGeminiSeguraV669();
+    const apiKey = obtenerLlaveGeminiSeguraV670();
     if (!apiKey) {
-      ultimoInformeTexto = `INFORME IA LOCAL SYSO V6.69 (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
+      ultimoInformeTexto = `INFORME IA LOCAL SYSO ${window.SYSO_APP_VERSION || "V6.71"} (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
       renderResultadoPanelUnificado(paquete, null, "", "", silencioso);
       if (btn && !silencioso) { btn.disabled = false; btn.innerText = "🧠 Analizar Todo con IA"; }
       auditoriaEnCurso = false;
@@ -1608,11 +2066,12 @@
       telemetriaUso: paquete.telemetriaUso,
       rendimiento: paquete.rendimiento,
       memoriaPrevia: paquete.memoriaPrevia,
+      sensoresDeTodaLaPlanta: (sensoresPlantaNube || []).slice(0, 25),
       controlesDelMes: paquete.controlesDelMes
     };
 
     const prompt = `Eres el Cerebro IA autónomo de la app industrial Gestión SySO (${paquete.version}).
-Analiza los datos reales, contradicciones, códigos exactos sin ubicación, vencidos, fallas, márgenes visuales y fricciones de uso.
+Analiza los datos reales, los reportes de sensores de todos los usuarios de la planta (sensoresDeTodaLaPlanta: cortes de pantalla en celulares, trabas, errores JS y salidas sin guardar), contradicciones, códigos exactos sin ubicación, vencidos y fallas.
 REGLA OBLIGATORIA: SIEMPRE nombra los códigos exactos de los equipos afectados (están en inventario.sinUbicacionCodigos, inventario.fallasActivasDetalle, inventario.vencidosDetalle y controlesDelMes) y colócalos también en el arreglo "equiposAfectados". No repitas reglas que ya estén en memoriaPrevia.
 
 Devuelve ÚNICAMENTE un JSON válido (sin texto adicional fuera del JSON) con esta estructura exacta:
@@ -1674,7 +2133,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
       : (textoIA || "Sin hallazgos adicionales.");
 
     ultimoInformeTexto = [
-      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO V6.69) ===`,
+      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO ${window.SYSO_APP_VERSION || "V6.71"}) ===`,
       `Fecha: ${new Date().toLocaleString()} | Modelo: ${modeloUsado || "Local"}`,
       `Planta: ${paquete.inventario.totalEquiposFisicos} equipos | Fallas activas: ${paquete.inventario.fallasActivas} | Venc./Agot.: ${paquete.inventario.vencidosOAgotados}`,
       `Rendimiento: Arranque ${paquete.rendimiento.arranqueMs || 0} ms | Equipos ${paquete.rendimiento.ultimoRenderEquiposMs || 0} ms | Clic ${paquete.rendimiento.ultimoClicMs || 0} ms`,
@@ -1715,7 +2174,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     const texto = ultimoInformeTexto || localStorage.getItem(LAST_REPORT_KEY) || "";
     if (!texto) {
       const paq = recopilarAnomaliasInstantaneas();
-      const base = `=== REPORTE RÁPIDO SYSO V6.69 ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
+      const base = `=== REPORTE RÁPIDO SYSO ${window.SYSO_APP_VERSION || "V6.71"} ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
         (paq.anomaliasLocales.map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Sin anomalías.");
       if (navigator.clipboard) navigator.clipboard.writeText(base).then(() => mostrarToastGuardado && mostrarToastGuardado("📋 Reporte rápido copiado"));
       else prompt("Copia el reporte:", base);
@@ -1783,7 +2242,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     const titHeader = cardIA.querySelector(".acc-title-text");
     if (titHeader) titHeader.textContent = "🤖 Cerebro IA Autónomo y Diagnóstico (Jack Wiens)";
 
-    ["panelAuditorIAGeminiV665", "panelCerebroIAUnificadoV666", "panelCerebroIAUnificadoV667", "panelCerebroIAUnificadoV668"].forEach((oldId) => {
+    ["panelAuditorIAGeminiV665", "panelCerebroIAUnificadoV666", "panelCerebroIAUnificadoV667", "panelCerebroIAUnificadoV668", "panelCerebroIAUnificadoV669"].forEach((oldId) => {
       const el = document.getElementById(oldId);
       if (el) el.remove();
     });
@@ -1799,14 +2258,14 @@ ${JSON.stringify(paqueteParaGemini)}`;
     if (boxVel) {
       const bTit = boxVel.querySelector("b");
       if (bTit && bTit.textContent.includes("Monitor de Velocidad")) {
-        bTit.textContent = "⚡ Monitor de Velocidad y Tiempos (V6.69)";
+        bTit.textContent = `⚡ Monitor de Velocidad y Tiempos (${window.SYSO_APP_VERSION || "V6.71"})`;
       }
     }
 
-    if (!document.getElementById("panelCerebroIAUnificadoV669") && tarjetaSimuladorVieja && tarjetaSimuladorVieja.parentElement) {
+    if (!document.getElementById("panelCerebroIAUnificadoV670") && tarjetaSimuladorVieja && tarjetaSimuladorVieja.parentElement) {
       const autoOn = pilotoAutomaticoActivo();
       const div = document.createElement("div");
-      div.id = "panelCerebroIAUnificadoV669";
+      div.id = "panelCerebroIAUnificadoV670";
       div.className = "chart-card";
       div.style.cssText = "border:2px solid #6366f1;";
       div.innerHTML = `
@@ -1819,7 +2278,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
         </div>
         <p class="text-muted" style="font-size:11.5px;margin-bottom:8px;">Detecta los códigos exactos con anomalías, te lleva en 1 clic a corregirlos o te arma el mensaje listo para pasar al encargado por WhatsApp o Aviso Push.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <button type="button" id="btnAnalizarTodoIAV669" class="btn-small" style="background:#6366f1;flex:1.6;min-width:165px;padding:9px 12px;font-size:12.5px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
+          <button type="button" id="btnAnalizarTodoIAV670" class="btn-small" style="background:#6366f1;flex:1.6;min-width:165px;padding:9px 12px;font-size:12.5px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
           <button type="button" class="btn-small btn-info" style="flex:1;min-width:140px;padding:9px 10px;font-size:12px;" onclick="copiarReporteIAUnificado()">📋 Copiar para Gemini</button>
         </div>
         <div id="resultadoCerebroIAUnificado" class="hidden"></div>
@@ -1845,7 +2304,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     actualizarAvisoProactivoCreador(paquete);
 
     if (!permitirGemini || !pilotoAutomaticoActivo() || auditoriaEnCurso) return;
-    if (!obtenerLlaveGeminiSeguraV669()) return;
+    if (!obtenerLlaveGeminiSeguraV670()) return;
 
     const ahora = Date.now();
     const ultTS = parseInt(localStorage.getItem(AUTO_LAST_TS_KEY) || "0", 10);
@@ -1860,17 +2319,18 @@ ${JSON.stringify(paqueteParaGemini)}`;
   }
 
   // =========================================================================
-  // 5. INICIALIZACIÓN V6.69
+  // 5. INICIALIZACIÓN V6.70
   // =========================================================================
-  function fijarVersionV669() {
-    document.title = "Gestión SySO V6.69 - Industrial Cloud IA";
+  function fijarVersionV670() {
+    const ver = window.SYSO_APP_VERSION || "V6.71";
+    document.title = `Gestión SySO ${ver} - Industrial Cloud IA`;
     const badge = document.querySelector(".version-badge");
-    if (badge) badge.innerText = "V6.69";
+    if (badge) badge.innerText = ver;
   }
 
   function instalarEscudoArrastreModalesGlobal() {
-    if (window._sysoModalDragGuardV669) return;
-    window._sysoModalDragGuardV669 = true;
+    if (window._sysoModalDragGuardV670) return;
+    window._sysoModalDragGuardV670 = true;
     let inicioDentroDeModal = false;
 
     document.addEventListener("mousedown", (ev) => {
@@ -1890,16 +2350,17 @@ ${JSON.stringify(paqueteParaGemini)}`;
     }, true);
   }
 
-  function iniciarModuloV669() {
+  function iniciarModuloV670() {
     instalarEscudoArrastreModalesGlobal();
+    instalarSensoresGlobalesPlanta();
     asegurarModalesEditarHistorial();
     vincularEventosDelegadosHistorial();
     obtenerInputBuscadorHistorial();
-    window.renderHistorial = renderHistorialAgrupadoV669;
+    window.renderHistorial = renderHistorialAgrupadoV670;
 
-    if (typeof window.renderPanelTelemetriaIA === "function" && !window._sysoTelWrapV669) {
+    if (typeof window.renderPanelTelemetriaIA === "function" && !window._sysoTelWrapV670) {
       const origTel = window.renderPanelTelemetriaIA;
-      window._sysoTelWrapV669 = true;
+      window._sysoTelWrapV670 = true;
       window.renderPanelTelemetriaIA = function () {
         const r = origTel.apply(this, arguments);
         unificarPanelCerebroIA();
@@ -1908,25 +2369,39 @@ ${JSON.stringify(paqueteParaGemini)}`;
       };
     }
 
-    if (typeof window.nav === "function" && !window._sysoNavIAWrapV669) {
+    if (typeof window.nav === "function" && !window._sysoNavIAWrapV670) {
       const origNav = window.nav;
-      window._sysoNavIAWrapV669 = true;
+      window._sysoNavIAWrapV670 = true;
       window.nav = function (vista) {
-        const r = origNav.apply(this, arguments);
-        if (esCreadorSeguro()) {
-          setTimeout(() => {
-            window.ejecutarRadiografiaMargenesDOM();
-            if (vista === "ajustes") unificarPanelCerebroIA();
-            evaluarVigilanciaAutonoma(false);
-          }, 420);
+        const vistaAnterior = obtenerNombreVistaActiva();
+        if (vista && vista !== vistaAnterior) {
+          const trabajoPend = detectarTrabajoSinGuardarEnCurso();
+          if (trabajoPend && usuarioActivo()) {
+            enviarEventoSensorANube(
+              "SALIDA_INESPERADA",
+              trabajoPend.modulo,
+              `Salió a "${vista}" dejando ${trabajoPend.contexto}`,
+              `nav_${trabajoPend.clave}`
+            );
+          }
         }
+        const r = origNav.apply(this, arguments);
+        setTimeout(() => {
+          ejecutarSensorMargenesTodos(vista);
+          if (esCreadorSeguro()) {
+            if (vista === "ajustes") {
+              cargarSensoresPlantaDesdeNube().then(() => unificarPanelCerebroIA());
+            }
+            evaluarVigilanciaAutonoma(false);
+          }
+        }, 650);
         return r;
       };
     }
 
-    if (typeof window.borrarRegistroBitacora === "function" && !window._sysoDelWrapV669) {
+    if (typeof window.borrarRegistroBitacora === "function" && !window._sysoDelWrapV670) {
       const origBorrar = window.borrarRegistroBitacora;
-      window._sysoDelWrapV669 = true;
+      window._sysoDelWrapV670 = true;
       window.borrarRegistroBitacora = async function () {
         const dbAntes = (JSON.parse(localStorage.getItem(DB_KEY) || "[]")).length;
         const r = await origBorrar.apply(this, arguments);
@@ -1940,31 +2415,36 @@ ${JSON.stringify(paqueteParaGemini)}`;
       };
     }
 
-    fijarVersionV669();
+    fijarVersionV670();
     unificarPanelCerebroIA();
 
     setTimeout(() => {
-      fijarVersionV669();
+      fijarVersionV670();
       unificarPanelCerebroIA();
       if (document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
-        renderHistorialAgrupadoV669();
+        renderHistorialAgrupadoV670();
       }
+      ejecutarSensorMargenesTodos(obtenerNombreVistaActiva());
       if (esCreadorSeguro()) {
-        window.ejecutarRadiografiaMargenesDOM();
-        evaluarVigilanciaAutonoma(true);
+        cargarSensoresPlantaDesdeNube().then(() => {
+          unificarPanelCerebroIA();
+          evaluarVigilanciaAutonoma(true);
+        });
       }
     }, 1200);
 
     setInterval(() => {
       if (!esCreadorSeguro()) return;
-      if (!document.getElementById("panelCerebroIAUnificadoV669")) unificarPanelCerebroIA();
-      if (document.visibilityState === "visible") evaluarVigilanciaAutonoma(true);
-    }, 30000);
+      if (!document.getElementById("panelCerebroIAUnificadoV670")) unificarPanelCerebroIA();
+      if (document.visibilityState === "visible") {
+        cargarSensoresPlantaDesdeNube().then(() => evaluarVigilanciaAutonoma(true));
+      }
+    }, 45000);
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloV669, 650));
+    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarModuloV670, 650));
   } else {
-    setTimeout(iniciarModuloV669, 650);
+    setTimeout(iniciarModuloV670, 650);
   }
 })();

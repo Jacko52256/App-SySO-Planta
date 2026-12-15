@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO CENTRO DE NOTIFICACIONES Y AVISOS PUSH (V6.69) — INDEPENDIENTE
+// MÓDULO CENTRO DE NOTIFICACIONES Y AVISOS PUSH (Auto-Versión) — INDEPENDIENTE
 // =========================================================================
 (function () {
   const WORKER_URL = "https://syso-fcm-bridge.jackmich555.workers.dev";

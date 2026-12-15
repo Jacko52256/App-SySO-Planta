@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO WEB PUSH FCM + CARGA BAJO DEMANDA EQUIPOS + PERMISOS ADMIN (V6.69)
+// MÓDULO WEB PUSH FCM + CARGA BAJO DEMANDA EQUIPOS + PERMISOS ADMIN (Auto-Versión)
 // =========================================================================
 (function () {
   const WORKER_URL = "https://syso-fcm-bridge.jackmich555.workers.dev";
@@ -1036,7 +1036,7 @@
 
     box.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-        <b style="color:var(--primary);">⚡ Monitor de Velocidad y Tiempos (V6.69)</b>
+        <b style="color:var(--primary);">⚡ Monitor de Velocidad y Tiempos (${window.SYSO_APP_VERSION || "V6.71"})</b>
         <button type="button" id="btnMedirTiemposV663" class="btn-small btn-info" onclick="medirCuelloDeBotellaSySO(true)">⚡ Medir Nube y Tiempos</button>
       </div>
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:6px;">
@@ -1055,9 +1055,7 @@
     habilitarPermisosAdminCompletos();
     aplicarOptimizacionRendimiento();
 
-    document.title = "Gestión SySO V6.69 - Industrial Cloud IA";
-    const badgeVer = document.querySelector(".version-badge");
-    if (badgeVer) badgeVer.innerText = "V6.69";
+    if (typeof window.aplicarEtiquetaVersionSySO === "function") window.aplicarEtiquetaVersionSySO();
     actualizarEstadoVisualBotonGuardia();
     actualizarCajaTiemposIA();
 

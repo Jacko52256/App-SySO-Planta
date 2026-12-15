@@ -13,11 +13,10 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 const APP_URL = "https://jacko52256.github.io/App-SySO-Planta/";
-const CACHE_NAME = "syso-app-shell-v664";
+const CACHE_NAME = "syso-app-shell-v671";
 const PRECACHE_URLS = [
   "./",
   "./manifest.json",
-  "./fcm-sos.js?v=663",
   "https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js",
@@ -47,16 +46,30 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function limpiarVersionesViejasModulo(cache, reqUrlObj) {
+  try {
+    const keys = await cache.keys();
+    for (const k of keys) {
+      const u = new URL(k.url);
+      if (u.origin === reqUrlObj.origin && u.pathname === reqUrlObj.pathname && k.url !== reqUrlObj.href) {
+        await cache.delete(k);
+      }
+    }
+  } catch (e) {}
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Nunca cachear datos en vivo de Firebase ni el puente Cloudflare
+  // Nunca cachear datos en vivo de Firebase, Cloudflare ni version.json
   if (
     url.hostname.includes("firebaseio.com") ||
     url.hostname.includes("workers.dev") ||
-    url.hostname.includes("googleapis.com")
+    url.hostname.includes("googleapis.com") ||
+    url.pathname.endsWith("/version.json") ||
+    url.pathname.endsWith("firebase-messaging-sw.js")
   ) {
     return;
   }
@@ -80,14 +93,32 @@ self.addEventListener("fetch", (event) => {
 
   // Archivos de la app en GitHub Pages
   if (url.origin === self.location.origin) {
-    if (url.pathname.endsWith("firebase-messaging-sw.js")) return;
-
     const esNavegacion = req.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html");
+    const esModuloVersionado = url.pathname.endsWith(".js") && url.searchParams.has("v");
+
+    // Módulos .js con ?v=BUILD: si cambia el build, baja fresco al instante y borra copias viejas
+    if (esModuloVersionado) {
+      event.respondWith(
+        caches.open(CACHE_NAME).then((cache) =>
+          cache.match(req.url).then((cached) => {
+            if (cached) return cached;
+            return fetch(req.url, { cache: "no-store" }).then((res) => {
+              if (res && res.ok) {
+                cache.put(req.url, res.clone());
+                limpiarVersionesViejasModulo(cache, url);
+              }
+              return res;
+            });
+          })
+        )
+      );
+      return;
+    }
+
     const claveCache = esNavegacion ? new URL("./", self.registration.scope).href : req.url;
     const fuerzaRed = esNavegacion && url.searchParams.has("v");
 
     if (fuerzaRed) {
-      // Botón "Actualizar" o link con ?v=... descarga fresco y renueva la caché
       event.respondWith(
         fetch(req.url, { cache: "no-store" })
           .then((res) => {
@@ -102,7 +133,7 @@ self.addEventListener("fetch", (event) => {
       return;
     }
 
-    // Apertura normal: responde al instante desde caché y actualiza en segundo plano
+    // Apertura normal: responde rápido desde caché y actualiza en segundo plano
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(claveCache).then((cached) => {
