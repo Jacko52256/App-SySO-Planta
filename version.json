@@ -1,10 +1,11 @@
 {
-  "version": "V6.73",
-  "build": "673",
+  "version": "V6.74",
+  "build": "674",
   "updatedAt": "2026-12-16",
   "modules": [
     "fcm-sos.js",
     "avisos-syso.js",
-    "historial-ia.js"
+    "historial-ia.js",
+    "compa-ia.js"
   ]
 }
