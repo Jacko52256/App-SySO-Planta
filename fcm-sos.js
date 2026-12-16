@@ -862,10 +862,16 @@
       const id = btn.dataset.id;
       const cardEl = btn.closest("[data-eq-card]");
 
-      if (act === "qr-sec") return descargarLoteQRsSeccion(btn.dataset.sec);
+      if (act === "qr-sec") {
+        if (typeof window.abrirGeneradorPDFQRsSySO === "function") return window.abrirGeneradorPDFQRsSySO({ modo: "SECCION", seccion: btn.dataset.sec });
+        return descargarLoteQRsSeccion(btn.dataset.sec);
+      }
       if (act === "qr-grp") return typeof descargarLoteQRs === "function" && descargarLoteQRs(btn.dataset.grp, btn.dataset.sec);
       if (act === "foto") return typeof window.verFotoReferenciaEquipo === "function" && window.verFotoReferenciaEquipo(id, ev);
-      if (act === "qr-uno") return descargarQRIndividual(id);
+      if (act === "qr-uno") {
+        if (typeof window.abrirGeneradorPDFQRsSySO === "function") return window.abrirGeneradorPDFQRsSySO({ modo: "INDIVIDUAL", ids: [id] });
+        return descargarQRIndividual(id);
+      }
       if (act === "editar") return typeof cargarEdicionQR === "function" && cargarEdicionQR(id);
       if (act === "trasladar" && cardEl) return abrirPanelTrasladoInline(cardEl, id);
       if (act === "confirmar-traslado" && cardEl) return ejecutarTrasladoInline(cardEl, id);

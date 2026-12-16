@@ -1,11 +1,12 @@
 {
-  "version": "V6.75",
-  "build": "675",
+  "version": "V6.76",
+  "build": "676",
   "updatedAt": "2026-12-16",
   "modules": [
     "fcm-sos.js",
     "avisos-syso.js",
     "historial-ia.js",
-    "compa-ia.js"
+    "compa-ia.js",
+    "qr-pdf.js"
   ]
 }
