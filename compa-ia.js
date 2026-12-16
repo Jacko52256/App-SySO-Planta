@@ -1,52 +1,13 @@
 // =========================================================================
-// MÓDULO COMPA IA (V6.74): SISTEMA NERVIOSO UX (5 SENTIDOS) + AUTO-ADAPTACIÓN
-// EN VIVO + AUTO-CONCIENCIA COMPLETA + COMPAÑERO CONVERSACIONAL (JACK WIENS)
+// MÓDULO COMPA IA (V6.75): AUTO-ADAPTACIÓN AUTÓNOMA SIN BOTONES MANUALES +
+// MENTOR IA PARA NUEVOS USUARIOS + SISTEMA NERVIOSO UX (5 SENTIDOS)
 // =========================================================================
 (function () {
-  const CHAT_MEM_KEY = "SySO_CompaIA_ChatMem_V674";
-  const UX_STATS_KEY = "SySO_CompaIA_UXStats_V674";
-  const LOCAL_ADAPT_KEY = "SySO_CompaIA_LocalAdapt_V674";
-  const TAB_ACTIVA_KEY = "SySO_CompaIA_PanelTab_V674";
-
-  // Catálogo de 6 Adaptaciones Autónomas Seguras (se aplican en vivo sin editar GitHub)
-  const CATALOGO_ADAPTACIONES = {
-    confortTactilMovil: {
-      icono: "👆",
-      titulo: "Confort Táctil en Celulares",
-      desc: "Agranda áreas táctiles (mín. 38px) y espaciado de botones en pantallas ≤ 560px para evitar toques fallidos.",
-      disparador: "Toques muertos o botones pequeños en móviles"
-    },
-    altoContrasteLegible: {
-      icono: "🌗",
-      titulo: "Alto Contraste Reforzado",
-      desc: "Refuerza la nitidez de textos secundarios, bordes y etiquetas en Modo Día y Modo Noche.",
-      disparador: "Alertas de contraste bajo del Ojo Visual o WCAG"
-    },
-    compactarTarjetasLargas: {
-      icono: "📐",
-      titulo: "Compactación Inteligente de Scroll",
-      desc: "Reduce espacios verticales innecesarios en Control e Historial para completar tareas con menos desplazamiento.",
-      disparador: "Esfuerzo alto de scroll (> 3000px) en controles"
-    },
-    autocompletarFallasInteligente: {
-      icono: "🧠",
-      titulo: "Escudo Anti-Contradicción en Vivo",
-      desc: "Avisa al inspector en tiempo real si dejó todo OK pero escribió una nota que indica falla (ej. 'Obstruido').",
-      disparador: "Contradicciones detectadas en Historial"
-    },
-    guiaContextualControl: {
-      icono: "🧭",
-      titulo: "Guía Discreta en Terreno",
-      desc: "Muestra un recordatorio compacto en Control (foto solo si hay falla, atajos rápidos) para reducir dudas.",
-      disparador: "Dudas repetidas en selectores o recorridos en círculo"
-    },
-    confirmacionAntiAbandono: {
-      icono: "🛡️",
-      titulo: "Aviso Suave Anti-Abandono",
-      desc: "Si un operario cambia de pestaña dejando un control o edición sin guardar, muestra un aviso rápido para volver.",
-      disparador: "Abandonos frecuentes o salidas sin guardar"
-    }
-  };
+  const CHAT_MEM_KEY = "SySO_CompaIA_ChatMem_V675";
+  const UX_STATS_KEY = "SySO_CompaIA_UXStats_V675";
+  const AUTO_DECISION_KEY = "SySO_CompaIA_AutoDecisions_V675";
+  const MENTOR_DISMISS_KEY = "SySO_MentorIA_DismissedUsers_V675";
+  const TAB_ACTIVA_KEY = "SySO_CompaIA_PanelTab_V675";
 
   let chatHistorial = [];
   let chatEnCurso = false;
@@ -54,13 +15,25 @@
   let ultimaOrdenMejoraTexto = "";
   let compaAccionesMap = {};
   let nerviosoInstalado = false;
+  let ultimoCoachToastTS = 0;
+  let temaTogglesTS = [];
+  let qrCanceladosSesion = 0;
+  let fallasRevertidasSesion = 0;
+
+  // Estado dinámico que la IA ajusta SOLA en cada dispositivo (sin botones manuales ni conflictos)
+  let perfilAutoActual = {
+    confortTactilMovil: false,
+    altoContrasteLegible: false,
+    compactarTarjetasLargas: false,
+    motivos: []
+  };
 
   // Estado local en tiempo real de los 5 Sentidos UX
   let estadoSentidos = {
     ultimoToqueMuerto: { sig: "", ts: 0, count: 0 },
     dudasSelect: {},
     navHops: [],
-    tareaActiva: null, // { tipo, id, inicioTS, toques, scrollPx, ultimoScrollY }
+    tareaActiva: null,
     abandonosSesion: {}
   };
 
@@ -103,6 +76,7 @@
       toquesMuertos: 0,
       dudasSelectores: 0,
       buclesNavegacion: 0,
+      ayudasMentorMostradas: 0,
       tareasCompletadas: 0,
       toquesTotalesTareas: 0,
       scrollTotalTareas: 0,
@@ -110,8 +84,6 @@
       embudos: {
         control: { ini: 0, ok: 0, ab: 0 },
         editarHist: { ini: 0, ok: 0, ab: 0 },
-        altaEquipo: { ini: 0, ok: 0, ab: 0 },
-        avisoPush: { ini: 0, ok: 0, ab: 0 },
         camaraQR: { ini: 0, ok: 0, ab: 0 }
       }
     };
@@ -121,6 +93,24 @@
     try { localStorage.setItem(UX_STATS_KEY, JSON.stringify(st)); } catch (e) {}
   }
 
+  function cargarBitacoraAutoDecisiones() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(AUTO_DECISION_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function registrarAutoDecision(texto) {
+    if (!texto) return;
+    const arr = cargarBitacoraAutoDecisiones();
+    const hora = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (arr.length > 0 && arr[0].texto === texto) return;
+    arr.unshift({ hora, texto });
+    try { localStorage.setItem(AUTO_DECISION_KEY, JSON.stringify(arr.slice(0, 12))); } catch (e) {}
+  }
+
   window.sysoObtenerResumenNerviosoUX = function () {
     const st = cargarStatsUX();
     const n = Math.max(1, st.tareasCompletadas || 0);
@@ -128,6 +118,8 @@
       toquesMuertosLocal: st.toquesMuertos || 0,
       dudasSelectoresLocal: st.dudasSelectores || 0,
       buclesNavegacionLocal: st.buclesNavegacion || 0,
+      ayudasMentorLocal: st.ayudasMentorMostradas || 0,
+      perfilAutoDispositivo: perfilAutoActual,
       tareasMedias: {
         completadas: st.tareasCompletadas || 0,
         promedioToques: st.tareasCompletadas ? Math.round(st.toquesTotalesTareas / n) : 0,
@@ -139,7 +131,348 @@
   };
 
   // =========================================================================
-  // 1. LOS 5 SENTIDOS DEL SISTEMA NERVIOSO UX (EN TODOS LOS USUARIOS, 0 LAG)
+  // 1. MOTOR AUTO-ADAPTATIVO REAL (100% AUTOMÁTICO POR DISPOSITIVO, 0 CONFLICTO)
+  // =========================================================================
+  function detectarNecesidadContrasteEnVista() {
+    try {
+      if (temaTogglesTS.length >= 2) return true;
+      const sens = typeof window.sysoObtenerSensoresPlanta === "function" ? window.sysoObtenerSensoresPlanta() : [];
+      const u = usuarioActivo();
+      const nomU = u ? u.nombre : "";
+      const alertaContrastePropia = sens.some((e) =>
+        (e.tipo === "DISENO_UX" || e.tipo === "OJO_VISUAL") &&
+        /contraste|dif[ií]cil de leer/i.test(String(e.detalle || "")) &&
+        (!nomU || e.usuario === nomU)
+      );
+      return alertaContrastePropia;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function evaluarYAplicarAutoAdaptacion(forzarLog = false) {
+    const ancho = window.innerWidth || 1024;
+    const alto = window.innerHeight || 800;
+    const st = cargarStatsUX();
+    const promScroll = st.tareasCompletadas > 0 ? Math.round(st.scrollTotalTareas / st.tareasCompletadas) : 0;
+
+    // Decisión automática 1: Confort Táctil (solo celulares angostos o con toques fallidos)
+    const activarTactil = (ancho <= 480) || (ancho <= 560 && (st.toquesMuertos || 0) >= 2);
+
+    // Decisión automática 2: Alto Contraste (solo si hay señal de baja legibilidad o alternó tema varias veces)
+    const activarContraste = detectarNecesidadContrasteEnVista();
+
+    // Decisión automática 3: Compactación de Scroll (solo si hay mucho scroll o pantalla muy bajita)
+    // SIN CONFLICTO: cuando Confort Táctil está activo, la compactación solo reduce márgenes de tarjetas,
+    // jamás achica los botones ni selectores táctiles.
+    const activarCompacto = (promScroll >= 2800) || (alto <= 670 && ancho <= 560);
+
+    const motivos = [];
+    if (activarTactil) {
+      motivos.push(ancho <= 480 ? `Confort Táctil activado solo (móvil ${ancho}px)` : `Confort Táctil activado por ${st.toquesMuertos} toques fallidos`);
+    }
+    if (activarContraste) {
+      motivos.push("Alto Contraste activado solo por señal de lectura/contraste");
+    }
+    if (activarCompacto) {
+      motivos.push(promScroll >= 2800 ? `Compactación de tarjetas activada (${promScroll}px scroll medio)` : `Compactación de tarjetas activada (pantalla compacta ${alto}px)`);
+    }
+
+    const cambio =
+      perfilAutoActual.confortTactilMovil !== activarTactil ||
+      perfilAutoActual.altoContrasteLegible !== activarContraste ||
+      perfilAutoActual.compactarTarjetasLargas !== activarCompacto;
+
+    perfilAutoActual = {
+      confortTactilMovil: activarTactil,
+      altoContrasteLegible: activarContraste,
+      compactarTarjetasLargas: activarCompacto,
+      motivos
+    };
+
+    if ((cambio || forzarLog) && motivos.length > 0) {
+      registrarAutoDecision(motivos.join(" • "));
+    }
+
+    let css = "";
+
+    if (activarCompacto) {
+      // Reduce solo relleno externo de tarjetas/listas sin tocar jamás el tamaño táctil de botones
+      css += `
+        .card { padding: 10px 12px !important; margin: 7px 8px !important; }
+        .form-group { margin-bottom: 8px !important; }
+        .chart-card { padding: 8px 10px !important; margin-bottom: 8px !important; }
+      `;
+    }
+
+    if (activarTactil) {
+      css += `
+        @media (max-width: 560px) {
+          .btn-small { min-height: 36px !important; padding: 8px 11px !important; font-size: 12.5px !important; }
+          .action-btns { gap: 8px !important; }
+          select, input[type="text"], input[type="number"], input[type="month"], input[type="date"] { min-height: 42px !important; }
+          .accordion-header, .sub-grupo-header { min-height: 44px !important; }
+        }
+      `;
+    }
+
+    if (activarContraste) {
+      css += `
+        .text-muted { opacity: 1 !important; color: #334155 !important; font-weight: 500; }
+        body.dark-mode .text-muted { color: #cbd5e1 !important; }
+        .card { border: 1.5px solid var(--border) !important; }
+        .btn-outline { border-width: 2.2px !important; font-weight: 700 !important; }
+        body.dark-mode .btn-primary, body.dark-mode .btn-info, body.dark-mode .btn-success { color: #020617 !important; font-weight: 800 !important; }
+      `;
+    }
+
+    let styleTag = document.getElementById("sysoAdaptStylesV675");
+    if (!styleTag) {
+      const oldTag = document.getElementById("sysoAdaptStylesV674");
+      if (oldTag) oldTag.remove();
+      styleTag = document.createElement("style");
+      styleTag.id = "sysoAdaptStylesV675";
+      document.head.appendChild(styleTag);
+    }
+    styleTag.textContent = css;
+
+    // Protecciones base SIEMPRE activas automáticamente (cero configuración manual)
+    instalarEscudoAntiContradiccionPermanente();
+    renderTarjetaMentorNuevoUsuario();
+  }
+
+  // Escudo Anti-Contradicción SIEMPRE encendido para todos los usuarios (sin interruptor)
+  function instalarEscudoAntiContradiccionPermanente() {
+    const obsEl = document.getElementById("observaciones");
+    if (!obsEl || obsEl.dataset.compaAntiContraV675) return;
+    obsEl.dataset.compaAntiContraV675 = "1";
+
+    const revisarContraEnVivo = () => {
+      let box = document.getElementById("sysoAlertaContraControlV675");
+      if (typeof window.sysoDetectarContradiccion !== "function") {
+        if (box) box.remove();
+        return;
+      }
+      const idAct = document.getElementById("idEquipo") ? document.getElementById("idEquipo").value : "";
+      if (!idAct) { if (box) box.remove(); return; }
+
+      const ctrls = {};
+      document.querySelectorAll('#view-control select[id^="dynChk_"]').forEach((s, i) => { ctrls[`c_${i}`] = s.value; });
+      const contra = window.sysoDetectarContradiccion({ Controles: ctrls, Observaciones: obsEl.value.trim(), Detalle_Fallas: "ok" });
+      if (contra) {
+        if (!box) {
+          box = document.createElement("div");
+          box.id = "sysoAlertaContraControlV675";
+          box.className = "alert-warning";
+          box.style.cssText = "margin-top:6px;margin-bottom:0;font-size:12px;";
+          obsEl.insertAdjacentElement("afterend", box);
+        }
+        box.innerHTML = `🧠 <b>Asistente SySO:</b> Escribiste <i>"${escHtml(obsEl.value.trim().slice(0, 45))}"</i>, pero todos los puntos arriba figuran <b>OK</b>. Si el equipo tiene un problema, cambia el punto afectado a <b>🚨 Con Falla</b> para que quede registrado correctamente.`;
+      } else if (box) {
+        box.remove();
+      }
+    };
+
+    obsEl.addEventListener("input", revisarContraEnVivo);
+    document.addEventListener("change", (ev) => {
+      if (ev.target && ev.target.id && ev.target.id.startsWith("dynChk_")) revisarContraEnVivo();
+    });
+  }
+
+  // =========================================================================
+  // 2. MENTOR IA ADAPTATIVO PARA USUARIOS NUEVOS (DETECCIÓN + GUÍA + GRADUACIÓN)
+  // =========================================================================
+  function obtenerPerfilExperienciaUsuario(usu = usuarioActivo()) {
+    if (!usu || !usu.nombre) return { nivel: "SIN_SESION", controles: 0, etiqueta: "Sin sesión" };
+    const db = JSON.parse(localStorage.getItem(DB_KEY) || "[]");
+    const nomNorm = String(usu.nombre || "").trim().toLowerCase();
+    let controles = 0;
+    for (let i = 0; i < db.length; i++) {
+      if (db[i] && String(db[i].Inspector || "").trim().toLowerCase() === nomNorm) controles++;
+    }
+    if (controles < 5) return { nivel: "NUEVO", controles, etiqueta: `🌱 Nuevo (${controles}/5 controles)` };
+    if (controles < 15) return { nivel: "EN_PROGRESO", controles, etiqueta: `📘 En práctica (${controles} controles)` };
+    return { nivel: "AUTONOMO", controles, etiqueta: `🏆 Autónomo (${controles} controles)` };
+  }
+
+  function obtenerMapaAprendizajePlanta() {
+    const usuarios = ((typeof config !== "undefined" && config && config.usuarios) || []).filter((u) => u.activo !== false);
+    const db = JSON.parse(localStorage.getItem(DB_KEY) || "[]");
+    const conteoPorNom = {};
+    db.forEach((r) => {
+      if (r && r.Inspector) {
+        const k = String(r.Inspector).trim().toLowerCase();
+        conteoPorNom[k] = (conteoPorNom[k] || 0) + 1;
+      }
+    });
+
+    const nuevos = [];
+    const enProgreso = [];
+    const autonomos = [];
+
+    usuarios.forEach((u) => {
+      const k = String(u.nombre || "").trim().toLowerCase();
+      const c = conteoPorNom[k] || 0;
+      const item = { nombre: u.nombre, rol: u.rol || "Inspector", secciones: (u.secciones || ["Todas"]).join(", "), controles: c };
+      if (c < 5) nuevos.push(item);
+      else if (c < 15) enProgreso.push(item);
+      else autonomos.push(item);
+    });
+
+    return { nuevos, enProgreso, autonomos };
+  }
+
+  function usuarioOcultoGuiaBienvenida(nombre) {
+    try {
+      const m = JSON.parse(localStorage.getItem(MENTOR_DISMISS_KEY) || "{}");
+      return !!m[String(nombre || "").toLowerCase()];
+    } catch (e) {
+      return false;
+    }
+  }
+
+  window.sysoOcultarGuiaMentorNuevo = function () {
+    const u = usuarioActivo();
+    if (u && u.nombre) {
+      try {
+        const m = JSON.parse(localStorage.getItem(MENTOR_DISMISS_KEY) || "{}");
+        m[String(u.nombre).toLowerCase()] = true;
+        localStorage.setItem(MENTOR_DISMISS_KEY, JSON.stringify(m));
+      } catch (e) {}
+    }
+    const card = document.getElementById("sysoMentorBienvenidaCardV675");
+    if (card) card.remove();
+    if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("✅ Guía oculta. Si necesitas ayuda, toca 🤖 Ayuda IA arriba.");
+  };
+
+  function renderTarjetaMentorNuevoUsuario() {
+    const u = usuarioActivo();
+    const existente = document.getElementById("sysoMentorBienvenidaCardV675");
+    if (!u || esCreadorSeguro()) {
+      if (existente) existente.remove();
+      return;
+    }
+
+    const exp = obtenerPerfilExperienciaUsuario(u);
+    const enControl = vistaActivaNombre() === "control";
+    if (!enControl || exp.nivel !== "NUEVO" || usuarioOcultoGuiaBienvenida(u.nombre)) {
+      if (existente) existente.remove();
+      return;
+    }
+
+    const viewCtrl = document.getElementById("view-control");
+    const cardCtrl = viewCtrl ? viewCtrl.querySelector(".card") : null;
+    if (!cardCtrl) return;
+
+    const grps = (Array.isArray(u.grupo) ? u.grupo : [u.grupo || "Todos"]).join(" ").toLowerCase();
+    const esBotiquin = grps.includes("botiqu") || grps.includes("auxilio") || grps.includes("pa ");
+    const esCom = grps.includes("comunica");
+    const esAdmin = u.rol === "Admin";
+
+    let paso2 = "Revisa los puntos: si todo está bien deja <b>✅ OK</b> (la foto es opcional). Solo si hay un problema elige <b>🚨 Con Falla</b> y toma foto.";
+    if (esBotiquin) {
+      paso2 = "Si se usaron medicamentos anótalos en <b>➖ Usado / ➕ Repuesto</b> (o toca <b>✅ Botiquín Intacto</b>). El consumo normal <b>NO es Falla</b>.";
+    } else if (esCom) {
+      paso2 = "Verifica los teléfonos de emergencia y personal de tu sección, toca <b>✅ Vigente</b> donde corresponda y guarda el control mensual.";
+    }
+
+    const pasosHtml = `
+      <ol style="margin:6px 0 8px 18px;padding:0;font-size:12px;line-height:1.45;color:var(--text);">
+        <li><b>Elige el equipo:</b> Toca <b>📷 Escanear QR</b> (o <b>⌨️ Lista</b> si la etiqueta está dañada).</li>
+        <li><b>Registra el estado:</b> ${paso2}</li>
+        <li><b>Guarda y sigue:</b> Pulsa <b>✅ Guardar Control</b> y la app te indicará el siguiente equipo pendiente.${esAdmin ? " Como <b>Admin</b> también puedes gestionar equipos y avisos." : ""}</li>
+      </ol>`;
+
+    let box = existente;
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "sysoMentorBienvenidaCardV675";
+      box.style.cssText = "background:linear-gradient(135deg, rgba(5,150,105,0.10), rgba(2,132,199,0.08)); border:1.5px solid #059669; border-left:5px solid #059669; border-radius:10px; padding:10px 12px; margin-bottom:12px;";
+      const topBar = cardCtrl.querySelector(".card-top-bar");
+      if (topBar) topBar.insertAdjacentElement("afterend", box);
+      else cardCtrl.insertBefore(box, cardCtrl.firstChild);
+    }
+
+    const faltan = Math.max(1, 5 - exp.controles);
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+        <b style="color:#059669;font-size:13px;">🎓 Guía Rápida para ${escHtml(u.nombre.split(" ")[0])} (${exp.controles}/5 controles iniciales)</b>
+        <button type="button" class="btn-small btn-dark" style="padding:3px 8px;font-size:10.5px;" onclick="sysoOcultarGuiaMentorNuevo()">✅ Ya entendí</button>
+      </div>
+      ${pasosHtml}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+        <small class="text-muted" style="font-size:11px;">Esta ayuda desaparecerá sola tras completar ${faltan} control(es) más.</small>
+        <button type="button" class="btn-small btn-info" style="padding:4px 9px;font-size:11px;" onclick="if(typeof abrirModalAyuda==='function') abrirModalAyuda();">🤖 Tengo una duda</button>
+      </div>
+    `;
+  }
+
+  // Burbuja discreta de Coaching en Tiempo Real cuando un usuario tropieza
+  function mostrarCoachEnVivo(claveTipo, titulo, mensaje, accionBtn = null) {
+    const u = usuarioActivo();
+    if (!u) return;
+    const exp = obtenerPerfilExperienciaUsuario(u);
+    // Para usuarios expertos solo intervenimos en casos críticos (QR o contradicción), no en tips básicos
+    if (exp.nivel === "AUTONOMO" && claveTipo !== "QR_DIFICIL" && claveTipo !== "ABANDONO") return;
+
+    const ahora = Date.now();
+    if ((ahora - ultimoCoachToastTS) < 18000) return; // Nunca saturar con consejos seguidos
+    ultimoCoachToastTS = ahora;
+
+    const st = cargarStatsUX();
+    st.ayudasMentorMostradas = (st.ayudasMentorMostradas || 0) + 1;
+    guardarStatsUX(st);
+
+    // Reportar silenciosamente a Jack que el Mentor asistió a este usuario
+    if (!esCreadorSeguro()) {
+      emitirSensor(
+        "MENTOR_UX",
+        vistaActivaNombre(),
+        `Mentor asistió a ${u.nombre} (${exp.etiqueta}): ${titulo}`,
+        `mentor_${claveTipo}_${u.nombre}`,
+        { solucion: "Seguimiento de curva de aprendizaje del usuario nuevo" }
+      );
+    }
+
+    let pill = document.getElementById("sysoMentorCoachPillV675");
+    if (!pill) {
+      pill = document.createElement("div");
+      pill.id = "sysoMentorCoachPillV675";
+      pill.style.cssText =
+        "position:fixed; bottom:74px; left:10px; right:10px; max-width:520px; margin:0 auto; z-index:2600; " +
+        "background:var(--card-bg); color:var(--text); border:2px solid #059669; border-left:6px solid #059669; " +
+        "border-radius:10px; padding:10px 12px; box-shadow:0 6px 20px rgba(0,0,0,0.28); font-size:12px; line-height:1.4;";
+      document.body.appendChild(pill);
+    }
+
+    window._sysoCoachActionCallback = accionBtn && typeof accionBtn.fn === "function" ? accionBtn.fn : null;
+    const btnAccHtml = accionBtn
+      ? `<button type="button" class="btn-small btn-success" style="padding:4px 10px;font-size:11px;" onclick="if(window._sysoCoachActionCallback) window._sysoCoachActionCallback(); document.getElementById('sysoMentorCoachPillV675').remove();">${escHtml(accionBtn.label)}</button>`
+      : "";
+
+    pill.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div style="flex:1;">
+          <b style="color:#059669;">🎓 ${escHtml(titulo)}</b><br>
+          <span>${escHtml(mensaje)}</span>
+        </div>
+        <button type="button" onclick="this.closest('#sysoMentorCoachPillV675').remove()" style="background:none;border:none;color:var(--text-muted);font-weight:bold;font-size:15px;cursor:pointer;padding:0 4px;">✖</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">
+        ${btnAccHtml}
+        <button type="button" class="btn-small btn-info" style="padding:4px 9px;font-size:11px;" onclick="document.getElementById('sysoMentorCoachPillV675').remove(); if(typeof abrirModalAyuda==='function') abrirModalAyuda();">🤖 Abrir Ayuda IA</button>
+      </div>
+    `;
+
+    clearTimeout(window._sysoCoachPillTimer);
+    window._sysoCoachPillTimer = setTimeout(() => {
+      const p = document.getElementById("sysoMentorCoachPillV675");
+      if (p) p.remove();
+    }, 11000);
+  }
+
+  // =========================================================================
+  // 3. LOS 5 SENTIDOS DEL SISTEMA NERVIOSO UX (CONECTADOS AL MENTOR Y AUTO-AJUSTE)
   // =========================================================================
   function iniciarTareaMedicion(tipo, idRef) {
     estadoSentidos.tareaActiva = {
@@ -172,18 +505,26 @@
       if (st.embudos && st.embudos[t.tipo]) st.embudos[t.tipo].ok++;
       guardarStatsUX(st);
 
-      // Sentido 4: Reportar solo si la tarea exigió esfuerzo físico excesivo
+      // Si el usuario acaba de graduarse (control #5), felicitarlo brevemente y ocultar guía
+      const exp = obtenerPerfilExperienciaUsuario();
+      if (exp.controles === 5 && !esCreadorSeguro()) {
+        if (typeof mostrarToastGuardado === "function") {
+          mostrarToastGuardado("🏆 ¡Excelente! Completaste 5 controles — ya dominas Gestión SySO");
+        }
+        renderTarjetaMentorNuevoUsuario();
+      }
+
       if (t.toques >= 26 || t.scrollPx >= 3600) {
         emitirSensor(
           "USABILIDAD_UX",
           t.tipo === "control" ? "control" : "historial",
           `Esfuerzo alto al completar ${t.tipo}${t.id ? ` (${t.id})` : ""}: ${t.toques} toques, ${Math.round(t.scrollPx)}px scroll en ${seg}s`,
           `esfuerzo_${t.tipo}_${window.innerWidth}px`,
-          { solucion: "Activar 'Compactación Inteligente de Scroll' o simplificar pasos del formulario" }
+          { solucion: "Auto-Compactación de tarjetas activada en este dispositivo" }
         );
+        evaluarYAplicarAutoAdaptacion(true);
       }
     } else {
-      // Sentido 5: Embudo de abandono
       if (st.embudos && st.embudos[t.tipo]) st.embudos[t.tipo].ab++;
       guardarStatsUX(st);
       const vecesAb = (estadoSentidos.abandonosSesion[t.tipo] || 0) + 1;
@@ -194,7 +535,7 @@
           vistaActivaNombre(),
           `Abandono repetido (${vecesAb}x) en flujo "${t.tipo}" sin guardar${motivoAbandono ? ` (${motivoAbandono})` : ""}`,
           `abandono_${t.tipo}`,
-          { solucion: "Revisar si el formulario es largo o activar 'Aviso Suave Anti-Abandono'" }
+          { solucion: "Revisar si el formulario es confuso para usuarios nuevos" }
         );
       }
     }
@@ -213,18 +554,15 @@
     if (nerviosoInstalado) return;
     nerviosoInstalado = true;
 
-    // Sentido 1 (Toques Muertos) + Sentido 4 (Conteo de toques en tarea activa)
+    // Sentido 1 (Toques Muertos) + Sentido 4 (Conteo de toques)
     document.addEventListener("click", (ev) => {
       try {
         if (!usuarioActivo()) return;
         const target = ev.target;
         if (!target || target.nodeType !== 1) return;
 
-        if (estadoSentidos.tareaActiva) {
-          estadoSentidos.tareaActiva.toques++;
-        }
+        if (estadoSentidos.tareaActiva) estadoSentidos.tareaActiva.toques++;
 
-        // Ignorar clicks sobre fondo vacío o elementos interactivos reales
         if (target === document.body || target === document.documentElement) return;
         if (esElementoInteractivo(target)) return;
 
@@ -248,15 +586,18 @@
             emitirSensor(
               "USABILIDAD_UX",
               vista,
-              `Toque muerto (2+ toques sin efecto) sobre "${txt.slice(0, 42)}" — parece botón o área táctil muy justa`,
+              `Toque muerto (2+ toques sin efecto) sobre "${txt.slice(0, 42)}" — parece botón o área táctil justa`,
               `dead_${sig}`,
-              { solucion: "Convertir en elemento interactivo o activar 'Confort Táctil en Celulares'" }
+              { solucion: "La IA ajustó el confort táctil automáticamente; revisar si conviene volverlo botón" }
             );
 
-            // Auto-reflejo protector local en teléfonos muy angostos tras 3 toques muertos
-            if (window.innerWidth <= 420 && st.toquesMuertos >= 3) {
-              activarReflejoLocalTactil();
-            }
+            // Auto-ajuste inmediato + Coaching si es usuario nuevo
+            evaluarYAplicarAutoAdaptacion(true);
+            mostrarCoachEnVivo(
+              "TOQUE_MUERTO",
+              "Tip de uso",
+              `El texto "${txt.slice(0, 32)}" es solo informativo. Toca los botones de colores para abrir o guardar.`
+            );
           }
         } else {
           estadoSentidos.ultimoToqueMuerto = { sig, ts: ahora, count: 1 };
@@ -264,7 +605,7 @@
       } catch (e) {}
     }, { passive: true });
 
-    // Sentido 2: Dudas y cambios repetidos (Flip-Flop) en selectores
+    // Sentido 2: Dudas y cambios repetidos en selectores -> Coaching inmediato
     document.addEventListener("change", (ev) => {
       try {
         if (!usuarioActivo()) return;
@@ -291,13 +632,21 @@
             vista,
             `Vacilación detectada: cambió 3+ veces el selector "${nomCampo}" en pocos segundos`,
             `duda_${clave}`,
-            { solucion: "Aclarar etiquetas del selector o activar 'Guía Discreta en Terreno'" }
+            { solucion: "El Mentor explicó las opciones al usuario; evaluar aclarar etiqueta" }
           );
+
+          if (el.id && el.id.startsWith("dynChk_")) {
+            mostrarCoachEnVivo(
+              "DUDA_SELECT",
+              "¿Duda con el estado del equipo?",
+              "Usa ✅ OK si está en regla, 🔧 En Recarga si fue llevado a taller, o 🚨 Con Falla si requiere reparación o falta algo."
+            );
+          }
         }
       } catch (e) {}
     }, { passive: true });
 
-    // Sentido 4: Medición ligera de desplazamiento vertical durante tarea activa
+    // Sentido 4: Medición ligera de desplazamiento vertical
     window.addEventListener("scroll", () => {
       const t = estadoSentidos.tareaActiva;
       if (!t) return;
@@ -306,10 +655,24 @@
       t.ultimoScrollY = y;
     }, { passive: true });
 
-    // Sentido 3 (Recorridos en círculo / Ping-Pong) + Aviso Suave Anti-Abandono
-    if (typeof window.nav === "function" && !window._sysoCompaNavWrap) {
+    // Detectar alternancia repetida de Modo Día/Noche (señal de lectura difícil)
+    if (typeof window.toggleDarkMode === "function" && !window._sysoCompaDarkWrapV675) {
+      const origDark = window.toggleDarkMode;
+      window._sysoCompaDarkWrapV675 = true;
+      window.toggleDarkMode = function () {
+        const r = origDark.apply(this, arguments);
+        const ahora = Date.now();
+        temaTogglesTS = temaTogglesTS.filter((t) => (ahora - t) < 120000);
+        temaTogglesTS.push(ahora);
+        setTimeout(() => evaluarYAplicarAutoAdaptacion(true), 200);
+        return r;
+      };
+    }
+
+    // Sentido 3 (Recorridos en círculo / Ping-Pong) + Aviso Anti-Abandono SIEMPRE activo + Coaching
+    if (typeof window.nav === "function" && !window._sysoCompaNavWrapV675) {
       const origNav = window.nav;
-      window._sysoCompaNavWrap = true;
+      window._sysoCompaNavWrapV675 = true;
       window.nav = function (vista) {
         const anterior = vistaActivaNombre();
         if (usuarioActivo() && vista && vista !== anterior) {
@@ -317,7 +680,6 @@
           estadoSentidos.navHops.push({ v: vista, ts: ahora });
           estadoSentidos.navHops = estadoSentidos.navHops.filter((h) => (ahora - h.ts) < 24000).slice(-12);
 
-          // Detectar 5+ saltos en < 24s volviendo a pestañas ya visitadas (ping-pong)
           if (estadoSentidos.navHops.length >= 5) {
             const ruta = estadoSentidos.navHops.map((h) => h.v);
             const unicos = new Set(ruta);
@@ -328,54 +690,62 @@
               emitirSensor(
                 "USABILIDAD_UX",
                 vista,
-                `Recorrido en círculo (${ruta.slice(-5).join(" ➔ ")}) en <24s — posible dificultad para ubicar una opción`,
+                `Recorrido en círculo (${ruta.slice(-5).join(" ➔ ")}) en <24s — posible búsqueda de función`,
                 `pingpong_${Array.from(unicos).sort().join("_")}`,
-                { solucion: "Revisar accesos rápidos entre esos módulos o unificar acciones relacionadas" }
+                { solucion: "El Mentor ofreció orientación rápida entre pestañas" }
               );
               estadoSentidos.navHops = [];
+              mostrarCoachEnVivo(
+                "PING_PONG",
+                "¿Buscas alguna opción?",
+                "📋 Control sirve para inspeccionar equipos, 📊 Historial para ver lo pendiente/editar y ⚙️ Ajustes para tu perfil y alertas."
+              );
             }
           }
 
-          // Cerrar tarea activa como abandono si sale sin guardar
+          // Protección Anti-Abandono siempre activa (cero botón manual)
           if (estadoSentidos.tareaActiva && anterior === "control") {
             const idEq = document.getElementById("idEquipo") ? document.getElementById("idEquipo").value : "";
             const obs = document.getElementById("observaciones") ? document.getElementById("observaciones").value.trim() : "";
             if (idEq && obs) {
               cerrarTareaMedicion(false, `cambió a ${vista}`);
-              if (estaAdaptacionActiva("confirmacionAntiAbandono") && typeof mostrarToastGuardado === "function") {
-                mostrarToastGuardado(`🛡️ Recuerda: dejaste notas en ${idEq} sin guardar en Control`);
-              }
+              mostrarCoachEnVivo(
+                "ABANDONO",
+                `Control de ${idEq} sin guardar`,
+                "Saliste de Control dejando notas escritas. Puedes volver en 1 toque para terminarlo.",
+                { label: "↩️ Volver a Control", fn: () => typeof nav === "function" && nav("control", document.getElementById("tabBtnControl")) }
+              );
             } else {
               estadoSentidos.tareaActiva = null;
             }
           }
         }
         const res = origNav.apply(this, arguments);
-        if (vista === "control") {
-          setTimeout(aplicarGuiaContextualYEscudoEnControl, 350);
-        }
+        setTimeout(() => {
+          evaluarYAplicarAutoAdaptacion(false);
+          if (vista === "control") renderTarjetaMentorNuevoUsuario();
+        }, 300);
         return res;
       };
     }
 
-    // Enganchar inicio y fin de flujos reales (Control, Edición Historial, QR)
-    if (typeof window.procesarEscaneo === "function" && !window._sysoCompaScanWrap) {
+    // Enganchar escaneo, guardado, cámara QR cancelada y fallas revertidas
+    if (typeof window.procesarEscaneo === "function" && !window._sysoCompaScanWrapV675) {
       const origScan = window.procesarEscaneo;
-      window._sysoCompaScanWrap = true;
+      window._sysoCompaScanWrapV675 = true;
       window.procesarEscaneo = function (id) {
         const r = origScan.apply(this, arguments);
         if (id) iniciarTareaMedicion("control", String(id).trim().toUpperCase());
-        setTimeout(aplicarGuiaContextualYEscudoEnControl, 300);
+        setTimeout(instalarEscudoAntiContradiccionPermanente, 300);
         return r;
       };
     }
 
-    if (typeof window.guardarRegistro === "function" && !window._sysoCompaSaveWrap) {
+    if (typeof window.guardarRegistro === "function" && !window._sysoCompaSaveWrapV675) {
       const origSave = window.guardarRegistro;
-      window._sysoCompaSaveWrap = true;
+      window._sysoCompaSaveWrapV675 = true;
       window.guardarRegistro = async function () {
         const res = await origSave.apply(this, arguments);
-        // Si el equipo se limpió tras guardar, la tarea se completó con éxito
         const idDesp = document.getElementById("idEquipo") ? document.getElementById("idEquipo").value : "";
         if (!idDesp && estadoSentidos.tareaActiva && estadoSentidos.tareaActiva.tipo === "control") {
           cerrarTareaMedicion(true);
@@ -384,182 +754,62 @@
       };
     }
 
-    if (typeof window.guardarEdicionHistorialSySO === "function" && !window._sysoCompaEditHistSaveWrap) {
-      const origEditSave = window.guardarEdicionHistorialSySO;
-      window._sysoCompaEditHistSaveWrap = true;
-      window.guardarEdicionHistorialSySO = async function () {
-        const res = await origEditSave.apply(this, arguments);
-        const st = cargarStatsUX();
-        if (st.embudos && st.embudos.editarHist) { st.embudos.editarHist.ok++; guardarStatsUX(st); }
-        return res;
+    if (typeof window.detenerCamaraQR === "function" && !window._sysoCompaQRStopWrapV675) {
+      const origStopQR = window.detenerCamaraQR;
+      window._sysoCompaQRStopWrapV675 = true;
+      window.detenerCamaraQR = async function (fueCanceladoManual) {
+        const r = await origStopQR.apply(this, arguments);
+        if (fueCanceladoManual) {
+          qrCanceladosSesion++;
+          if (qrCanceladosSesion >= 2) {
+            qrCanceladosSesion = 0;
+            mostrarCoachEnVivo(
+              "QR_DIFICIL",
+              "¿Cuesta escanear el código QR?",
+              "Si hay poca luz o la etiqueta está gastada, puedes tocar '🔦 Linterna' o elegir el equipo directo desde la Lista.",
+              { label: "⌨️ Abrir Lista", fn: () => typeof window.abrirListaEnSectorActual === "function" && window.abrirListaEnSectorActual() }
+            );
+          }
+        }
+        return r;
       };
     }
 
-    if (typeof window.activarQR === "function" && !window._sysoCompaQRWrap) {
-      const origQR = window.activarQR;
-      window._sysoCompaQRWrap = true;
-      window.activarQR = function () {
-        const st = cargarStatsUX();
-        if (st.embudos && st.embudos.camaraQR) { st.embudos.camaraQR.ini++; guardarStatsUX(st); }
-        return origQR.apply(this, arguments);
+    if (typeof window.cancelarFallaYVolverAOk === "function" && !window._sysoCompaFallaRevWrapV675) {
+      const origRev = window.cancelarFallaYVolverAOk;
+      window._sysoCompaFallaRevWrapV675 = true;
+      window.cancelarFallaYVolverAOk = function () {
+        const r = origRev.apply(this, arguments);
+        fallasRevertidasSesion++;
+        if (fallasRevertidasSesion >= 2) {
+          fallasRevertidasSesion = 0;
+          mostrarCoachEnVivo(
+            "FALLA_REVERT",
+            "Guía rápida de estados",
+            "Marca 🚨 Con Falla solo si el equipo necesita reparación o le falta un elemento. Si fue a recarga usa 🔧 En Recarga; consumo normal de botiquín va en OK."
+          );
+        }
+        return r;
       };
     }
+
+    // Re-evaluación automática al girar el celular o cambiar tamaño de ventana
+    let rzTimer = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(rzTimer);
+      rzTimer = setTimeout(() => evaluarYAplicarAutoAdaptacion(false), 500);
+    }, { passive: true });
   }
 
   // =========================================================================
-  // 2. MOTOR DE AUTO-ADAPTACIÓN EN VIVO (SEGURO Y REVERSIBLE EN TODA LA PLANTA)
-  // =========================================================================
-  function obtenerMapaAdaptacionesActivas() {
-    const nube = (typeof config !== "undefined" && config && config.iaConfig && config.iaConfig.adaptacionesActivas) || {};
-    let local = {};
-    try { local = JSON.parse(localStorage.getItem(LOCAL_ADAPT_KEY) || "{}"); } catch (e) {}
-    return { ...local, ...nube };
-  }
-
-  function estaAdaptacionActiva(clave) {
-    const mapa = obtenerMapaAdaptacionesActivas();
-    return mapa[clave] === true;
-  }
-
-  function activarReflejoLocalTactil() {
-    try {
-      const loc = JSON.parse(localStorage.getItem(LOCAL_ADAPT_KEY) || "{}");
-      if (loc.confortTactilMovil) return;
-      loc.confortTactilMovil = true;
-      localStorage.setItem(LOCAL_ADAPT_KEY, JSON.stringify(loc));
-      aplicarAdaptacionesVisualesEnVivo();
-    } catch (e) {}
-  }
-
-  function aplicarAdaptacionesVisualesEnVivo() {
-    const mapa = obtenerMapaAdaptacionesActivas();
-    let css = "";
-
-    if (mapa.confortTactilMovil) {
-      css += `
-        @media (max-width: 560px) {
-          .btn-small { min-height: 36px !important; padding: 8px 11px !important; font-size: 12.5px !important; }
-          .action-btns { gap: 8px !important; }
-          select, input[type="text"], input[type="number"], input[type="month"], input[type="date"] { min-height: 42px !important; }
-          .accordion-header, .sub-grupo-header { min-height: 44px !important; }
-        }
-      `;
-    }
-
-    if (mapa.altoContrasteLegible) {
-      css += `
-        .text-muted { opacity: 1 !important; color: #334155 !important; font-weight: 500; }
-        body.dark-mode .text-muted { color: #cbd5e1 !important; }
-        .card { border: 1.5px solid var(--border) !important; }
-        .btn-outline { border-width: 2.2px !important; font-weight: 700 !important; }
-        body.dark-mode .btn-primary, body.dark-mode .btn-info, body.dark-mode .btn-success { color: #020617 !important; font-weight: 800 !important; }
-      `;
-    }
-
-    if (mapa.compactarTarjetasLargas) {
-      css += `
-        .card { padding: 11px 12px !important; margin: 7px 8px !important; }
-        .form-group { margin-bottom: 8px !important; }
-        .list-item { padding: 7px 6px !important; }
-        .chart-card { padding: 8px 10px !important; margin-bottom: 8px !important; }
-      `;
-    }
-
-    let styleTag = document.getElementById("sysoAdaptStylesV674");
-    if (!styleTag) {
-      styleTag = document.createElement("style");
-      styleTag.id = "sysoAdaptStylesV674";
-      document.head.appendChild(styleTag);
-    }
-    styleTag.textContent = css;
-
-    aplicarGuiaContextualYEscudoEnControl();
-  }
-
-  function aplicarGuiaContextualYEscudoEnControl() {
-    // 1. Guía discreta en terreno
-    const zonaObs = document.getElementById("zonaObservaciones");
-    let tipEl = document.getElementById("sysoGuiaContextualTipV674");
-    const idEq = document.getElementById("idEquipo") ? document.getElementById("idEquipo").value : "";
-
-    if (estaAdaptacionActiva("guiaContextualControl") && zonaObs && idEq) {
-      if (!tipEl) {
-        tipEl = document.createElement("div");
-        tipEl.id = "sysoGuiaContextualTipV674";
-        tipEl.style.cssText = "background:rgba(2,132,199,0.1);border-left:4px solid #0284c7;border-radius:6px;padding:6px 9px;font-size:11.5px;color:var(--text);margin-bottom:8px;";
-        tipEl.innerHTML = "🧭 <b>Tip rápido:</b> Si todo está en regla, la foto es opcional. Si encuentras un problema, cambia el punto afectado a <b>🚨 Con Falla</b> para registrarlo correctamente.";
-        zonaObs.insertBefore(tipEl, zonaObs.firstChild);
-      }
-    } else if (tipEl) {
-      tipEl.remove();
-    }
-
-    // 2. Escudo Anti-Contradicción en tiempo real para TODOS los operarios
-    const obsEl = document.getElementById("observaciones");
-    if (!obsEl || obsEl.dataset.compaAntiContraBound) return;
-    obsEl.dataset.compaAntiContraBound = "1";
-
-    const revisarContraEnVivo = () => {
-      let box = document.getElementById("sysoAlertaContraControlV674");
-      if (!estaAdaptacionActiva("autocompletarFallasInteligente") || typeof window.sysoDetectarContradiccion !== "function") {
-        if (box) box.remove();
-        return;
-      }
-      const idAct = document.getElementById("idEquipo") ? document.getElementById("idEquipo").value : "";
-      if (!idAct) { if (box) box.remove(); return; }
-
-      const ctrls = {};
-      document.querySelectorAll('#view-control select[id^="dynChk_"]').forEach((s, i) => { ctrls[`c_${i}`] = s.value; });
-      const contra = window.sysoDetectarContradiccion({ Controles: ctrls, Observaciones: obsEl.value.trim(), Detalle_Fallas: "ok" });
-      if (contra) {
-        if (!box) {
-          box = document.createElement("div");
-          box.id = "sysoAlertaContraControlV674";
-          box.className = "alert-warning";
-          box.style.cssText = "margin-top:6px;margin-bottom:0;font-size:12px;";
-          obsEl.insertAdjacentElement("afterend", box);
-        }
-        box.innerHTML = `🧠 <b>Verificación inteligente:</b> Escribiste una nota que sugiere un problema (<i>"${escHtml(obsEl.value.trim().slice(0, 45))}"</i>), pero todos los puntos arriba figuran <b>OK</b>. Si corresponde reportar falla, cambia el punto afectado a <b>🚨 Con Falla</b>.`;
-      } else if (box) {
-        box.remove();
-      }
-    };
-
-    obsEl.addEventListener("input", revisarContraEnVivo);
-    document.addEventListener("change", (ev) => {
-      if (ev.target && ev.target.id && ev.target.id.startsWith("dynChk_")) revisarContraEnVivo();
-    });
-  }
-
-  window.sysoToggleAdaptacionPlanta = async function (clave, activar) {
-    if (!esCreadorSeguro() || !CATALOGO_ADAPTACIONES[clave] || typeof config === "undefined" || !config) return;
-    if (!config.iaConfig) config.iaConfig = {};
-    if (!config.iaConfig.adaptacionesActivas || typeof config.iaConfig.adaptacionesActivas !== "object") {
-      config.iaConfig.adaptacionesActivas = {};
-    }
-    config.iaConfig.adaptacionesActivas[clave] = !!activar;
-    if (typeof guardarLocalSeguro === "function") guardarLocalSeguro(CFG_KEY, JSON.stringify(config));
-    if (typeof parchearSubnodoConfigNube === "function") {
-      await parchearSubnodoConfigNube("iaConfig", { adaptacionesActivas: config.iaConfig.adaptacionesActivas });
-    }
-    aplicarAdaptacionesVisualesEnVivo();
-    renderPestanaAdaptaciones();
-    const nom = CATALOGO_ADAPTACIONES[clave].titulo;
-    if (typeof mostrarToastGuardado === "function") {
-      mostrarToastGuardado(activar ? `⚡ "${nom}" activada en toda la planta` : `↩️ "${nom}" desactivada`);
-    }
-  };
-
-  // =========================================================================
-  // 3. AUTO-CONCIENCIA COMPLETA ("SABE TODO DE SÍ MISMA")
+  // 4. AUTO-CONCIENCIA COMPLETA ("SABE TODO DE SÍ MISMA" + CURVA DE NOVATOS)
   // =========================================================================
   function construirAutoConcienciaCompaIA() {
     const paq = typeof window.sysoObtenerPaqueteIA === "function" ? window.sysoObtenerPaqueteIA() : {};
     const sensores = typeof window.sysoObtenerSensoresPlanta === "function" ? window.sysoObtenerSensoresPlanta() : [];
     const uxLocal = window.sysoObtenerResumenNerviosoUX();
-    const adaptActivas = obtenerMapaAdaptacionesActivas();
+    const mapaAprend = obtenerMapaAprendizajePlanta();
 
-    // Calcular cobertura del mes por sección
     const db = JSON.parse(localStorage.getItem(DB_KEY) || "[]");
     const mesActual = (paq && paq.mesAnalizado) || (typeof obtenerFechaHoraEstandar === "function" ? obtenerFechaHoraEstandar().mesISO : "");
     const ctrlSet = new Set(db.filter((r) => (typeof parsearMesDeRegistro === "function" ? parsearMesDeRegistro(r) === mesActual : true)).map((r) => r.ID_Equipo));
@@ -573,24 +823,23 @@
       if (ctrlSet.has(id)) coberturaPorSeccion[s].hechos++;
     });
 
-    const activosUsu = ((typeof config !== "undefined" && config && config.usuarios) || [])
-      .filter((u) => u.activo !== false)
-      .map((u) => ({ nombre: u.nombre, rol: u.rol, secciones: u.secciones || ["Todas"] }));
-
     return {
       identidad: {
         nombre: "Compa IA de Gestión SySO",
-        version: window.SYSO_APP_VERSION || "V6.74",
-        build: window.SYSO_APP_BUILD || "674",
-        arquitecturaModulos: ["index.html (núcleo + auto-cargador)", "version.json (versionado automático)", "fcm-sos.js (Push FCM + Equipos + Permisos Admin)", "avisos-syso.js (Centro Notificaciones)", "historial-ia.js (Historial Agrupado + Ojo Visual Silencioso)", "compa-ia.js (Sistema Nervioso UX + Auto-Adaptación + Chat Compañero)", "firebase-messaging-sw.js (Caché inteligente + Push offline)"],
+        version: window.SYSO_APP_VERSION || "V6.75",
+        build: window.SYSO_APP_BUILD || "675",
+        modoAdaptacion: "100% Automático por dispositivo (sin botones manuales ni conflictos) + Mentor IA graduable para usuarios nuevos",
         dispositivoActual: `${window.innerWidth}x${window.innerHeight}px | ${document.body.classList.contains("dark-mode") ? "Modo Noche" : "Modo Día"}`
       },
       plantaEnVivo: {
         mesActual,
         coberturaPorSeccion,
         inventario: paq.inventario || {},
-        usuariosActivosTotal: activosUsu.length,
-        administradores: activosUsu.filter((u) => u.rol === "Admin").map((u) => u.nombre),
+        aprendizajeUsuarios: {
+          nuevosSinGraduar: mapaAprend.nuevos.slice(0, 20),
+          enPractica: mapaAprend.enProgreso.length,
+          autonomosGraduados: mapaAprend.autonomos.length
+        },
         ultimosControlesMes: (paq.controlesDelMes || []).slice(-18)
       },
       loQueSientoAhora: {
@@ -600,19 +849,15 @@
           detalle: e.detalle, veces: e.veces || 1, solucion: e.solucion || "", fecha: e.fecha
         })),
         sistemaNerviosoLocal: uxLocal,
+        decisionesAutoRecientes: cargarBitacoraAutoDecisiones().slice(0, 6),
         rendimiento: window._sysoPerfStatsV663 || {}
       },
-      adaptacionesDisponiblesYEstado: Object.keys(CATALOGO_ADAPTACIONES).map((k) => ({
-        clave: k,
-        titulo: CATALOGO_ADAPTACIONES[k].titulo,
-        activa: !!adaptActivas[k]
-      })),
       memoriaAprendida: (typeof config !== "undefined" && config && config.iaConfig && config.iaConfig.reglasAprendidas) || []
     };
   }
 
   // =========================================================================
-  // 4. INTERFAZ UNIFICADA EN 3 PESTAÑAS + COMPAÑERO CONVERSACIONAL (JACK WIENS)
+  // 5. INTERFAZ EN 3 PESTAÑAS LIMPIAS (COMPAÑERO IA | AUDITORÍA | AUTO-AJUSTE Y MENTOR)
   // =========================================================================
   function cargarMemoriaChat() {
     if (chatHistorial.length > 0) return;
@@ -630,19 +875,19 @@
     const con = construirAutoConcienciaCompaIA();
     const inv = con.plantaEnVivo.inventario || {};
     const sens = con.loQueSientoAhora.sensoresPlantaUsuarios || [];
-    const adaptOn = con.adaptacionesDisponiblesYEstado.filter((a) => a.activa).length;
+    const nuevosCnt = (con.plantaEnVivo.aprendizajeUsuarios.nuevosSinGraduar || []).length;
 
     const puntos = [];
     if (inv.fallasActivas > 0) puntos.push(`🚨 <b>${inv.fallasActivas}</b> falla(s) activa(s)`);
     if (inv.sinUbicacion > 0) puntos.push(`📍 <b>${inv.sinUbicacion}</b> equipo(s) sin ubicación`);
-    if (inv.vencidosOAgotados > 0) puntos.push(`⏱️ <b>${inv.vencidosOAgotados}</b> vencido(s)/agotado(s)`);
-    if (sens.length > 0) puntos.push(`📡 <b>${sens.length}</b> señal(es) captadas en celulares de compañeros`);
+    if (sens.length > 0) puntos.push(`📡 <b>${sens.length}</b> reporte(s) de celulares`);
+    if (nuevosCnt > 0) puntos.push(`🎓 <b>${nuevosCnt}</b> usuario(s) nuevo(s) con Mentor activo`);
 
     const estadoTxt = puntos.length > 0
-      ? `Hoy estoy viendo ${puntos.join(", ")}.`
-      : `Todo viene limpio hoy: sin fallas críticas ni señales de fricción en los celulares.`;
+      ? `Ahora mismo estoy vigilando: ${puntos.join(", ")}.`
+      : `Todo está estable y sin alertas activas en los dispositivos.`;
 
-    return `Hola Jack, soy tu <b>Compa IA (${escHtml(con.identidad.version)})</b>. ${estadoTxt} Tengo <b>${adaptOn}</b> adaptación(es) activa(s) en planta y los 5 sentidos UX escuchando en silencio. ¿Qué revisamos juntos?`;
+    return `Hola Jack, soy tu <b>Compa IA (${escHtml(con.identidad.version)})</b>. ${estadoTxt} El <b>Auto-Ajuste</b> y el <b>Mentor de Novatos</b> trabajan solos en cada teléfono sin que tengas que tocar interruptores. ¿Qué revisamos?`;
   }
 
   window.sysoCambiarTabCentroIA = function (tab) {
@@ -668,7 +913,7 @@
     if (secAdapt) secAdapt.classList.toggle("hidden", tabPanelActual !== "ADAPTACIONES");
 
     if (tabPanelActual === "COMPA") renderChatCompaIA();
-    if (tabPanelActual === "ADAPTACIONES") renderPestanaAdaptaciones();
+    if (tabPanelActual === "ADAPTACIONES") renderPestanaAutoAjusteYMentor();
   };
 
   function renderChatCompaIA() {
@@ -701,9 +946,9 @@
         const btns = m.acciones.slice(0, 4).map((ac, idxA) => {
           const idAc = `CA_${idxM}_${idxA}`;
           compaAccionesMap[idAc] = ac;
-          const colorBtn = ac.tipo === "ACTIVAR_ADAPTACION"
-            ? "#059669"
-            : (ac.tipo === "ORDEN_MEJORA" ? "#7c3aed" : (ac.tipo === "PREPARAR_AVISO" ? "#0284c7" : "#d97706"));
+          const colorBtn = ac.tipo === "PREPARAR_AVISO"
+            ? "#0284c7"
+            : (ac.tipo === "ORDEN_MEJORA" ? "#7c3aed" : (ac.tipo === "RECALIBRAR_AUTO" ? "#059669" : "#d97706"));
           return `<button type="button" class="btn-small" style="background:${colorBtn};color:#fff;padding:4px 9px;font-size:11px;" onclick="sysoEjecutarAccionCompaIA('${idAc}')">${escHtml(ac.etiqueta || "Ejecutar")}</button>`;
         }).join("");
         btnsHtml = `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px;">${btns}</div>`;
@@ -729,13 +974,18 @@
     renderChatCompaIA();
   };
 
+  window.sysoForzarRecalibracionAutoIA = function () {
+    evaluarYAplicarAutoAdaptacion(true);
+    renderPestanaAutoAjusteYMentor();
+    if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("🔄 Auto-Ajuste recalibrado en este dispositivo");
+  };
+
   window.sysoEjecutarAccionCompaIA = async function (idAc) {
     const ac = compaAccionesMap[idAc];
     if (!ac) return;
 
-    if (ac.tipo === "ACTIVAR_ADAPTACION" && ac.valor && CATALOGO_ADAPTACIONES[ac.valor]) {
-      const yaActiva = estaAdaptacionActiva(ac.valor);
-      await window.sysoToggleAdaptacionPlanta(ac.valor, !yaActiva);
+    if (ac.tipo === "RECALIBRAR_AUTO") {
+      window.sysoForzarRecalibracionAutoIA();
       return;
     }
     if (ac.tipo === "IR_EQUIPO" && ac.valor && typeof window.irDirectoAEquipoIA === "function") {
@@ -755,14 +1005,14 @@
         const det = document.getElementById("detailsNuevoAvisoSySO");
         if (det) det.open = true;
         const titEl = document.getElementById("avisoTituloInput");
-        if (titEl) titEl.value = String(ac.titulo || "Aviso Operativo SySO").slice(0, 88);
+        if (titEl) titEl.value = String(ac.titulo || "Guía rápida de uso SySO").slice(0, 88);
         const cueEl = document.getElementById("avisoCuerpoInput");
         if (cueEl) { cueEl.value = String(ac.valor || ""); cueEl.focus(); }
       }, 240);
       return;
     }
     if (ac.tipo === "ORDEN_MEJORA") {
-      const txt = `=== ORDEN DE MEJORA TÉCNICA PROPUESTA POR COMPA IA (${window.SYSO_APP_VERSION || "V6.74"}) ===\nFecha: ${new Date().toLocaleString()}\n\n${ac.valor || ultimaOrdenMejoraTexto || ""}`;
+      const txt = `=== ORDEN DE MEJORA TÉCNICA PROPUESTA POR COMPA IA (${window.SYSO_APP_VERSION || "V6.75"}) ===\nFecha: ${new Date().toLocaleString()}\n\n${ac.valor || ultimaOrdenMejoraTexto || ""}`;
       if (navigator.clipboard) {
         navigator.clipboard.writeText(txt)
           .then(() => typeof mostrarToastGuardado === "function" && mostrarToastGuardado("📋 Orden de mejora copiada — lista para pegar en Gemini"))
@@ -783,23 +1033,23 @@
     const autoConciencia = construirAutoConcienciaCompaIA();
     const ultimosTurnos = chatHistorial.slice(-6).map((m) => `${m.rol === "user" ? "Jack" : "Compa IA"}: ${m.texto}`).join("\n");
 
-    const prompt = `Eres "Compa IA", un compañero de trabajo inteligente, proactivo y cercano para Jack Wiens dentro de la aplicación industrial "Gestión SySO" (${autoConciencia.identidad.version}).
-Conoces tu propia arquitectura, tus 5 sentidos UX (toques muertos, dudas, recorridos en círculo, esfuerzo, abandonos), tu Ojo Visual silencioso, el estado en vivo de toda la planta, los controles, fallas, usuarios y tus 6 adaptaciones en vivo.
+    const prompt = `Eres "Compa IA", un compañero de trabajo inteligente, autónomo y cercano para Jack Wiens dentro de "Gestión SySO" (${autoConciencia.identidad.version}).
+Tu sistema ya se auto-ajusta solo en cada dispositivo (sin botones manuales que compitan entre sí) y tiene un Mentor IA automático que acompaña a los usuarios nuevos (0 a 4 controles) hasta que se gradúan.
 
 ESTILO:
-- Habla en español claro, práctico y humano, como un colega técnico de confianza (sin robótica ni relleno).
-- Basa cada afirmación en los datos reales del JSON (nombra códigos de equipos, usuarios y dispositivos concretos).
-- Si detectas un problema de usabilidad, diseño o dato que se resuelve con una de las 6 adaptaciones disponibles (confortTactilMovil, altoContrasteLegible, compactarTarjetasLargas, autocompletarFallasInteligente, guiaContextualControl, confirmacionAntiAbandono), sugiérela con una acción ejecutable.
-- Si requiere un cambio de código nuevo en GitHub, incluye una acción tipo "ORDEN_MEJORA" con el detalle técnico listo para el desarrollador.
+- Habla en español claro, directo y humano, como un colega técnico de confianza.
+- Usa los datos reales del JSON: nombra códigos exactos de equipos, usuarios nuevos sin graduar, reportes del Mentor o sensores UX de compañeros.
+- Si conviene mandar un aviso útil a los nuevos usuarios o a un sector, ofrece una acción "PREPARAR_AVISO".
+- Si un problema requiere código nuevo en GitHub, ofrece una acción "ORDEN_MEJORA" lista para el desarrollador.
 
 ${soloTexto ? "Responde en texto claro y conciso (máximo 180 palabras)." : `Devuelve ÚNICAMENTE un JSON válido (sin texto fuera del JSON) con esta forma exacta:
 {
   "respuesta": "Tu respuesta natural y concreta para Jack (puedes usar **negritas** y saltos de línea).",
   "acciones": [
     {
-      "tipo": "ACTIVAR_ADAPTACION | IR_EQUIPO | IR_HISTORIAL | PREPARAR_AVISO | ORDEN_MEJORA",
-      "etiqueta": "Texto corto del botón (ej: ⚡ Activar Confort Táctil)",
-      "valor": "Clave exacta de adaptación, código de equipo, texto del aviso o detalle de la mejora",
+      "tipo": "IR_EQUIPO | IR_HISTORIAL | PREPARAR_AVISO | ORDEN_MEJORA | RECALIBRAR_AUTO",
+      "etiqueta": "Texto corto del botón",
+      "valor": "Código de equipo, texto del aviso o detalle técnico",
       "titulo": "Solo si es PREPARAR_AVISO"
     }
   ]
@@ -878,7 +1128,7 @@ ${JSON.stringify(autoConciencia)}`;
     const typingEl = document.createElement("div");
     typingEl.id = "sysoCompaTyping";
     typingEl.style.cssText = "font-size:11.5px;color:#6366f1;font-weight:bold;padding:6px 4px;";
-    typingEl.textContent = "🧠 Compa IA revisando la planta, sensores y arquitectura...";
+    typingEl.textContent = "🧠 Compa IA revisando planta, usuarios nuevos y sensores...";
     if (box) { box.appendChild(typingEl); box.scrollTop = box.scrollHeight; }
 
     const res = await consultarGeminiCompaIA(pregunta, false);
@@ -898,57 +1148,84 @@ ${JSON.stringify(autoConciencia)}`;
     chatEnCurso = false;
   };
 
-  function renderPestanaAdaptaciones() {
+  function renderPestanaAutoAjusteYMentor() {
     const body = document.getElementById("sysoTabBodyAdaptaciones");
     if (!body) return;
-    const mapa = obtenerMapaAdaptacionesActivas();
     const ux = window.sysoObtenerResumenNerviosoUX();
+    const mapaAp = obtenerMapaAprendizajePlanta();
     const sensores = typeof window.sysoObtenerSensoresPlanta === "function" ? window.sysoObtenerSensoresPlanta() : [];
-    const cntUX = sensores.filter((s) => s.tipo === "USABILIDAD_UX" || s.tipo === "EMBUDO_UX" || s.tipo === "FRUSTRACION_UX").length;
-    const cntVis = sensores.filter((s) => s.tipo === "OJO_VISUAL" || s.tipo === "DISENO_UX" || s.tipo === "MARGEN_UX").length;
+    const asistenciasMentor = sensores.filter((s) => s.tipo === "MENTOR_UX");
+    const decisiones = cargarBitacoraAutoDecisiones();
 
-    const filasAdapt = Object.keys(CATALOGO_ADAPTACIONES).map((k) => {
-      const a = CATALOGO_ADAPTACIONES[k];
-      const on = mapa[k] === true;
-      return `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border:1.5px solid ${on ? "#059669" : "var(--border)"};background:${on ? "rgba(5,150,105,0.08)" : "var(--card-bg)"};border-radius:8px;margin-bottom:6px;">
-          <div style="flex:1;min-width:170px;">
-            <div style="font-size:12px;font-weight:bold;color:var(--text);">${a.icono} ${escHtml(a.titulo)}</div>
-            <div style="font-size:11px;color:var(--text-muted);line-height:1.3;margin-top:2px;">${escHtml(a.desc)}</div>
-          </div>
-          <button type="button" class="btn-small ${on ? "btn-success" : "btn-dark"}" style="min-width:86px;padding:6px 10px;font-size:11px;" onclick="sysoToggleAdaptacionPlanta('${k}', ${!on})">
-            ${on ? "✅ Activa" : "Activar"}
-          </button>
-        </div>`;
-    }).join("");
+    const listaNuevosHtml = mapaAp.nuevos.length > 0
+      ? mapaAp.nuevos.slice(0, 12).map((u) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px dashed var(--border);font-size:11.5px;gap:6px;">
+            <span>🌱 <b>${escHtml(u.nombre)}</b> <small class="text-muted">(${escHtml(u.secciones)})</small></span>
+            <span style="background:rgba(5,150,105,0.12);color:#059669;padding:1px 7px;border-radius:8px;font-weight:bold;font-size:10.5px;">${u.controles}/5 controles</span>
+          </div>`).join("")
+      : '<div style="font-size:11.5px;color:var(--success);font-weight:bold;">🏆 Todos los usuarios activos ya superaron su etapa inicial.</div>';
+
+    const decHtml = decisiones.length > 0
+      ? decisiones.slice(0, 5).map((d) => `<div style="font-size:11px;padding:3px 0;border-bottom:1px dashed var(--border);"><b>[${escHtml(d.hora)}]</b> ${escHtml(d.texto)}</div>`).join("")
+      : '<div class="text-muted" style="font-size:11px;">Este dispositivo está en parámetros óptimos (sin ajustes extra necesarios ahora).</div>';
+
+    const badgesEstado = [
+      `<span style="background:#059669;color:#fff;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:bold;">🧠 Escudo Anti-Contradicción: Siempre ON</span>`,
+      `<span style="background:#059669;color:#fff;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:bold;">🛡️ Anti-Abandono: Siempre ON</span>`,
+      `<span style="background:${perfilAutoActual.confortTactilMovil ? "#0284c7" : "#64748b"};color:#fff;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:bold;">👆 Confort Táctil: ${perfilAutoActual.confortTactilMovil ? "Auto-ON" : "Auto-Standby"}</span>`,
+      `<span style="background:${perfilAutoActual.altoContrasteLegible ? "#0284c7" : "#64748b"};color:#fff;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:bold;">🌗 Alto Contraste: ${perfilAutoActual.altoContrasteLegible ? "Auto-ON" : "Auto-Standby"}</span>`,
+      `<span style="background:${perfilAutoActual.compactarTarjetasLargas ? "#0284c7" : "#64748b"};color:#fff;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:bold;">📐 Compactación: ${perfilAutoActual.compactarTarjetasLargas ? "Auto-ON" : "Auto-Standby"}</span>`
+    ].join(" ");
 
     body.innerHTML = `
+      <div style="background:rgba(5,150,105,0.08);border:1.5px solid #059669;border-radius:8px;padding:9px 10px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+          <b style="color:#059669;font-size:12.5px;">🤖 Auto-Ajuste Autónomo (Sin botones manuales ni conflictos)</b>
+          <button type="button" class="btn-small btn-info" style="padding:3px 8px;font-size:10.5px;" onclick="sysoForzarRecalibracionAutoIA()">🔄 Recalibrar</button>
+        </div>
+        <p class="text-muted" style="font-size:11px;margin-bottom:6px;">Cada celular y PC se calibra solo cada 3 minutos según su pantalla, contraste y toques reales. No tienes que activar ni recordar nada.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;">${badgesEstado}</div>
+        <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:6px;padding:6px 8px;">
+          <div style="font-size:11px;font-weight:bold;color:var(--primary);margin-bottom:3px;">📝 Decisiones automáticas recientes en este equipo:</div>
+          ${decHtml}
+        </div>
+      </div>
+
+      <div style="background:var(--card-bg);border:1.5px solid #0284c7;border-radius:8px;padding:9px 10px;margin-bottom:8px;">
+        <div style="font-weight:bold;color:#0284c7;font-size:12.5px;margin-bottom:5px;">🎓 Radar de Aprendizaje de Nuevos Usuarios (Mentor IA Automático)</div>
+        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;text-align:center;margin-bottom:8px;font-size:11px;">
+          <div style="background:var(--input-bg);padding:6px;border-radius:6px;border:1px solid var(--border);"><b>🌱 ${mapaAp.nuevos.length}</b><br><small class="text-muted">Nuevos (0-4)</small></div>
+          <div style="background:var(--input-bg);padding:6px;border-radius:6px;border:1px solid var(--border);"><b>📘 ${mapaAp.enProgreso.length}</b><br><small class="text-muted">En práctica</small></div>
+          <div style="background:var(--input-bg);padding:6px;border-radius:6px;border:1px solid var(--border);"><b>🏆 ${mapaAp.autonomos.length}</b><br><small class="text-muted">Autónomos</small></div>
+        </div>
+        <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;"><b>Usuarios con Guía Mentor activa ahora</b> (se gradúan solos al 5° control):</div>
+        <div style="max-height:150px;overflow-y:auto;">${listaNuevosHtml}</div>
+        ${asistenciasMentor.length > 0 ? `<div style="margin-top:6px;font-size:11px;color:#059669;font-weight:bold;">💡 El Mentor asistió ${asistenciasMentor.length} vez/veces en vivo a compañeros (ver detalle en pestaña Auditoría).</div>` : ""}
+      </div>
+
       <div style="background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:11.5px;">
-        <b style="color:var(--primary);">🧠 Pulso del Sistema Nervioso UX (En Vivo):</b>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:6px;margin-top:6px;">
+        <b style="color:var(--primary);">🧠 Pulso del Sistema Nervioso UX (Este equipo):</b>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:6px;margin-top:5px;">
           <div>👆 <b>Toques muertos:</b> ${ux.toquesMuertosLocal}</div>
           <div>🤔 <b>Dudas select.:</b> ${ux.dudasSelectoresLocal}</div>
           <div>🔁 <b>Recorridos círculo:</b> ${ux.buclesNavegacionLocal}</div>
           <div>📏 <b>Esfuerzo medio:</b> ${ux.tareasMedias.promedioToques} toq. / ${ux.tareasMedias.promedioSeg}s</div>
-          <div>🧭 <b>Alertas UX planta:</b> ${cntUX}</div>
-          <div>👁️ <b>Alertas Visuales:</b> ${cntVis}</div>
         </div>
       </div>
-      <div style="font-size:12px;font-weight:bold;color:var(--primary);margin-bottom:6px;">⚡ Adaptaciones Autónomas en Vivo (Se aplican al instante en toda la planta):</div>
-      ${filasAdapt}
-      <button type="button" class="btn-small btn-info" style="width:100%;padding:9px;font-size:12px;margin-top:4px;" onclick="sysoGenerarOrdenMejoraGlobal()">📋 Copiar Radiografía Completa de Usabilidad y Diseño para Desarrollador</button>
+
+      <button type="button" class="btn-small btn-info" style="width:100%;padding:9px;font-size:12px;" onclick="sysoGenerarOrdenMejoraGlobal()">📋 Copiar Radiografía de Usabilidad, Diseño y Aprendizaje</button>
     `;
   }
 
   window.sysoGenerarOrdenMejoraGlobal = function () {
     const con = construirAutoConcienciaCompaIA();
     const sens = con.loQueSientoAhora.sensoresPlantaUsuarios || [];
-    const adaptOn = con.adaptacionesDisponiblesYEstado.filter((a) => a.activa).map((a) => a.titulo).join(", ") || "Ninguna";
+    const nuevos = (con.plantaEnVivo.aprendizajeUsuarios.nuevosSinGraduar || []).map((u) => `${u.nombre} (${u.controles}/5)`).join(", ") || "Ninguno";
     const texto = [
-      `=== INFORME DE COMPA IA — USABILIDAD, DISEÑO Y EVOLUCIÓN (${con.identidad.version}) ===`,
+      `=== INFORME DE COMPA IA — AUTO-AJUSTE, MENTOR Y USABILIDAD (${con.identidad.version}) ===`,
       `Fecha: ${new Date().toLocaleString()} | Dispositivo: ${con.identidad.dispositivoActual}`,
-      `Adaptaciones en vivo activas: ${adaptOn}`,
-      `Sistema Nervioso Local: Toques muertos=${con.loQueSientoAhora.sistemaNerviosoLocal.toquesMuertosLocal}, Dudas=${con.loQueSientoAhora.sistemaNerviosoLocal.dudasSelectoresLocal}, Ping-Pong=${con.loQueSientoAhora.sistemaNerviosoLocal.buclesNavegacionLocal}`,
+      `Auto-Ajuste local: Tactil=${perfilAutoActual.confortTactilMovil}, Contraste=${perfilAutoActual.altoContrasteLegible}, Compacto=${perfilAutoActual.compactarTarjetasLargas}`,
+      `Usuarios nuevos en aprendizaje (0-4 controles): ${nuevos}`,
       ``,
       `SEÑALES CAPTADAS EN TODA LA PLANTA (${sens.length}):`,
       sens.map((s, i) => `${i + 1}. [${s.tipo} | ${s.modulo}] ${s.usuario} (${s.dispositivo}) ${s.veces}x: ${s.detalle}${s.solucion ? ` -> ${s.solucion}` : ""}`).join("\n") || "- Sin incidencias activas.",
@@ -971,14 +1248,12 @@ ${JSON.stringify(autoConciencia)}`;
     const panel = document.getElementById("panelCerebroIAUnificadoV670");
     if (!panel) return;
 
-    // Si ya fue integrado, solo actualizar contenido dinámico
     if (document.getElementById("sysoCompaTabsBar")) {
       if (tabPanelActual === "COMPA") renderChatCompaIA();
-      if (tabPanelActual === "ADAPTACIONES") renderPestanaAdaptaciones();
+      if (tabPanelActual === "ADAPTACIONES") renderPestanaAutoAjusteYMentor();
       return;
     }
 
-    // Reorganizar el contenido existente del panel en la pestaña "Auditoría y Sensores" sin perder IDs ni listeners
     const encabezado = panel.children[0];
     const hijosRestantes = Array.from(panel.children).slice(1);
 
@@ -988,17 +1263,16 @@ ${JSON.stringify(autoConciencia)}`;
     tabsBar.innerHTML = `
       <button type="button" data-iatab="COMPA" class="btn-small" style="padding:8px 4px;font-size:11.5px;border:1.5px solid #6366f1;" onclick="sysoCambiarTabCentroIA('COMPA')">💬 Compañero IA</button>
       <button type="button" data-iatab="AUDITORIA" class="btn-small" style="padding:8px 4px;font-size:11.5px;border:1.5px solid var(--border);" onclick="sysoCambiarTabCentroIA('AUDITORIA')">📡 Auditoría</button>
-      <button type="button" data-iatab="ADAPTACIONES" class="btn-small" style="padding:8px 4px;font-size:11.5px;border:1.5px solid var(--border);" onclick="sysoCambiarTabCentroIA('ADAPTACIONES')">⚡ Adaptaciones</button>
+      <button type="button" data-iatab="ADAPTACIONES" class="btn-small" style="padding:8px 4px;font-size:11.5px;border:1.5px solid var(--border);" onclick="sysoCambiarTabCentroIA('ADAPTACIONES')">🎓 Auto-Ajuste</button>
     `;
 
-    // Contenedor Pestaña 1: Compañero IA Conversacional
     const bodyCompa = document.createElement("div");
     bodyCompa.id = "sysoTabBodyCompa";
     bodyCompa.innerHTML = `
       <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;">
         <button type="button" class="btn-small btn-outline" style="color:var(--primary);border:1px solid var(--primary);padding:4px 8px;font-size:11px;" onclick="sysoEnviarPreguntaCompaIA('¿Cómo viene la planta hoy y qué requiere mi atención primero?')">📋 Parte de hoy</button>
+        <button type="button" class="btn-small btn-outline" style="color:var(--primary);border:1px solid var(--primary);padding:4px 8px;font-size:11px;" onclick="sysoEnviarPreguntaCompaIA('¿Cómo van los usuarios nuevos aprendiendo la app y quién tuvo más dudas?')">🎓 Usuarios nuevos</button>
         <button type="button" class="btn-small btn-outline" style="color:var(--primary);border:1px solid var(--primary);padding:4px 8px;font-size:11px;" onclick="sysoEnviarPreguntaCompaIA('¿Qué estás sintiendo en la usabilidad y diseño en los celulares de los compañeros?')">🧭 Qué sientes en UX</button>
-        <button type="button" class="btn-small btn-outline" style="color:var(--primary);border:1px solid var(--primary);padding:4px 8px;font-size:11px;" onclick="sysoEnviarPreguntaCompaIA('¿Qué adaptaciones en vivo me recomiendas activar ahora mismo y por qué?')">⚡ Qué adaptar</button>
         <button type="button" class="btn-small btn-outline" style="color:var(--primary);border:1px solid var(--primary);padding:4px 8px;font-size:11px;" onclick="sysoEnviarPreguntaCompaIA('Hazme una propuesta de 3 mejoras concretas para evolucionar la app')">🚀 Proponer mejoras</button>
       </div>
       <div id="sysoCompaChatMessages" style="max-height:300px;overflow-y:auto;background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:8px;"></div>
@@ -1009,12 +1283,10 @@ ${JSON.stringify(autoConciencia)}`;
       </div>
     `;
 
-    // Contenedor Pestaña 2: Auditoría y Sensores (los elementos existentes)
     const bodyAudit = document.createElement("div");
     bodyAudit.id = "sysoTabBodyAuditoria";
     hijosRestantes.forEach((el) => bodyAudit.appendChild(el));
 
-    // Contenedor Pestaña 3: Adaptaciones Autónomas + Pulso UX
     const bodyAdapt = document.createElement("div");
     bodyAdapt.id = "sysoTabBodyAdaptaciones";
 
@@ -1027,13 +1299,10 @@ ${JSON.stringify(autoConciencia)}`;
     window.sysoCambiarTabCentroIA(tabPanelActual);
   };
 
-  // =========================================================================
-  // 5. CONEXIÓN CON EL BOTÓN SUPERIOR "🤖 Ayuda IA" (MODO ANALISTA JACK WIENS)
-  // =========================================================================
   function conectarModoAnalistaEnAyudaSuperior() {
-    if (typeof window.consultarAsistenteAyudaLibre !== "function" || window._sysoCompaAyudaWrap) return;
+    if (typeof window.consultarAsistenteAyudaLibre !== "function" || window._sysoCompaAyudaWrapV675) return;
     const origAyuda = window.consultarAsistenteAyudaLibre;
-    window._sysoCompaAyudaWrap = true;
+    window._sysoCompaAyudaWrapV675 = true;
 
     window.consultarAsistenteAyudaLibre = async function () {
       const esAnalista = esCreadorSeguro() && typeof modoChatIAActual !== "undefined" && modoChatIAActual === "ANALISTA";
@@ -1044,7 +1313,7 @@ ${JSON.stringify(autoConciencia)}`;
       const q = inp ? inp.value.trim() : "";
       if (!q || !box) return await origAyuda.apply(this, arguments);
 
-      box.innerHTML = '<div style="color:#6366f1;font-weight:bold;">🧠 Compa IA analizando el estado completo de la app y la planta...</div>';
+      box.innerHTML = '<div style="color:#6366f1;font-weight:bold;">🧠 Compa IA analizando el estado completo de la app, sensores y usuarios nuevos...</div>';
       box.classList.remove("hidden");
 
       const res = await consultarGeminiCompaIA(q, true);
@@ -1063,29 +1332,44 @@ ${JSON.stringify(autoConciencia)}`;
   }
 
   // =========================================================================
-  // 6. INICIALIZACIÓN V6.74
+  // 6. INICIALIZACIÓN Y CICLO PERIÓDICO AUTÓNOMO (CADA 3 MINUTOS)
   // =========================================================================
-  function iniciarCompaIAV674() {
+  function iniciarCompaIAV675() {
     instalarSistemaNerviosoUX();
-    aplicarAdaptacionesVisualesEnVivo();
+    evaluarYAplicarAutoAdaptacion(true);
     conectarModoAnalistaEnAyudaSuperior();
 
     if (esCreadorSeguro()) {
       window.sysoIntegrarCompaIAEnPanel();
     }
 
-    // Re-aplicar adaptaciones si se sincronizan cambios desde Firebase
+    // Re-evaluación automática periódica cada 3 minutos en todos los dispositivos
     setInterval(() => {
-      aplicarAdaptacionesVisualesEnVivo();
-      if (esCreadorSeguro() && document.getElementById("panelCerebroIAUnificadoV670") && !document.getElementById("sysoCompaTabsBar")) {
-        window.sysoIntegrarCompaIAEnPanel();
+      if (document.visibilityState === "visible") {
+        evaluarYAplicarAutoAdaptacion(false);
+        if (esCreadorSeguro() && document.getElementById("panelCerebroIAUnificadoV670") && !document.getElementById("sysoCompaTabsBar")) {
+          window.sysoIntegrarCompaIAEnPanel();
+        }
       }
-    }, 8000);
+    }, 180000);
+
+    // Chequeo ligero de cambio de usuario/sesión para mostrar u ocultar la guía de novatos al instante
+    let ultimoUsuarioNom = usuarioActivo() ? usuarioActivo().nombre : "";
+    setInterval(() => {
+      const actualNom = usuarioActivo() ? usuarioActivo().nombre : "";
+      if (actualNom !== ultimoUsuarioNom) {
+        ultimoUsuarioNom = actualNom;
+        setTimeout(() => {
+          evaluarYAplicarAutoAdaptacion(false);
+          if (esCreadorSeguro()) window.sysoIntegrarCompaIAEnPanel();
+        }, 450);
+      }
+    }, 2500);
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarCompaIAV674, 900));
+    document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarCompaIAV675, 900));
   } else {
-    setTimeout(iniciarCompaIAV674, 900);
+    setTimeout(iniciarCompaIAV675, 900);
   }
 })();

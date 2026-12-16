@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO HISTORIAL + OJO VISUAL AUTÓNOMO + PUENTE COMPA IA (V6.74)
+// MÓDULO HISTORIAL + OJO VISUAL AUTÓNOMO + PUENTE MENTOR Y COMPA IA (V6.75)
 // =========================================================================
 (function () {
   const FB_URL = "https://syso-industrial-default-rtdb.firebaseio.com";
@@ -1316,7 +1316,7 @@
         rol: (usuarioActivo() && usuarioActivo().rol) || "Sin sesión",
         dispositivo: disp.etiqueta,
         pantalla: disp.pantalla,
-        version: (window.SYSO_APP_VERSION || "V6.74"),
+        version: (window.SYSO_APP_VERSION || "V6.75"),
         veces,
         fecha: fechaStr,
         ts: ahora,
@@ -1688,7 +1688,7 @@
     const lista = sensoresPlantaNube || [];
     if (lista.length === 0) return alert("✅ No hay reportes activos de sensores en toda la planta.");
     const texto = [
-      `=== REPORTE DE SENSORES DE TODA LA PLANTA (SySO ${window.SYSO_APP_VERSION || "V6.74"}) ===`,
+      `=== REPORTE DE SENSORES DE TODA LA PLANTA (SySO ${window.SYSO_APP_VERSION || "V6.75"}) ===`,
       `Total incidentes activos: ${lista.length}`,
       ``
     ].concat(lista.map((e, i) =>
@@ -1815,7 +1815,7 @@
     const firma = anomalias.map((a) => `${a.tipo}:${a.detalle}`).sort().join("|");
 
     return {
-      version: (window.SYSO_APP_VERSION || "V6.74"),
+      version: (window.SYSO_APP_VERSION || "V6.75"),
       mesAnalizado: mesActual,
       firmaAnomalias: firma,
       anomaliasLocales: anomalias,
@@ -2022,6 +2022,7 @@
     if (det.sensoresPlanta && det.sensoresPlanta.length > 0) {
       const iconMap = {
         OJO_VISUAL: { ico: "👁️", nom: "Ojo Visual IA", col: "#be185d" },
+        MENTOR_UX: { ico: "🎓", nom: "Mentor Novatos", col: "#059669" },
         USABILIDAD_UX: { ico: "🧭", nom: "Usabilidad UX", col: "#0891b2" },
         EMBUDO_UX: { ico: "📉", nom: "Abandono Flujo", col: "#9333ea" },
         MARGEN_UX: { ico: "📐", nom: "Margen/Corte", col: "#7c3aed" },
@@ -2281,7 +2282,7 @@
 
     const apiKey = obtenerLlaveGeminiSeguraV670();
     if (!apiKey) {
-      ultimoInformeTexto = `INFORME IA LOCAL SYSO ${window.SYSO_APP_VERSION || "V6.74"} (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
+      ultimoInformeTexto = `INFORME IA LOCAL SYSO ${window.SYSO_APP_VERSION || "V6.75"} (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
       renderResultadoPanelUnificado(paquete, null, "", "", silencioso);
       if (btn && !silencioso) { btn.disabled = false; btn.innerText = "🧠 Analizar Todo con IA"; }
       auditoriaEnCurso = false;
@@ -2365,7 +2366,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
       : (textoIA || "Sin hallazgos adicionales.");
 
     ultimoInformeTexto = [
-      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO ${window.SYSO_APP_VERSION || "V6.74"}) ===`,
+      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO ${window.SYSO_APP_VERSION || "V6.75"}) ===`,
       `Fecha: ${new Date().toLocaleString()} | Modelo: ${modeloUsado || "Local"}`,
       `Planta: ${paquete.inventario.totalEquiposFisicos} equipos | Fallas activas: ${paquete.inventario.fallasActivas} | Venc./Agot.: ${paquete.inventario.vencidosOAgotados}`,
       `Rendimiento: Arranque ${paquete.rendimiento.arranqueMs || 0} ms | Equipos ${paquete.rendimiento.ultimoRenderEquiposMs || 0} ms | Clic ${paquete.rendimiento.ultimoClicMs || 0} ms`,
@@ -2406,7 +2407,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     const texto = ultimoInformeTexto || localStorage.getItem(LAST_REPORT_KEY) || "";
     if (!texto) {
       const paq = recopilarAnomaliasInstantaneas();
-      const base = `=== REPORTE RÁPIDO SYSO ${window.SYSO_APP_VERSION || "V6.74"} ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
+      const base = `=== REPORTE RÁPIDO SYSO ${window.SYSO_APP_VERSION || "V6.75"} ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
         (paq.anomaliasLocales.map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Sin anomalías.");
       if (navigator.clipboard) navigator.clipboard.writeText(base).then(() => mostrarToastGuardado && mostrarToastGuardado("📋 Reporte rápido copiado"));
       else prompt("Copia el reporte:", base);
@@ -2651,7 +2652,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     clearTimeout(ojoVisualIdleTimer);
     if (!ojoVisualPlantaHabilitado() || !usuarioActivo()) return;
 
-    const ver = window.SYSO_APP_VERSION || "V6.74";
+    const ver = window.SYSO_APP_VERSION || "V6.75";
     const sub = obtenerSubcontextoVisualActual();
     const tema = document.body.classList.contains("dark-mode") ? "dark" : "light";
     const pantalla = `${window.innerWidth}x${window.innerHeight}`;
@@ -2720,7 +2721,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
       const subctx = obtenerSubcontextoVisualActual();
       const pistasTxt = pistasGeometricas.length > 0 ? pistasGeometricas.join(" ; ") : "Ninguna detectada por geometría";
 
-      const promptSilencioso = `Eres el Ojo Visual IA autónomo de la app industrial "Gestión SySO" (${window.SYSO_APP_VERSION || "V6.74"}).
+      const promptSilencioso = `Eres el Ojo Visual IA autónomo de la app industrial "Gestión SySO" (${window.SYSO_APP_VERSION || "V6.75"}).
 Observa esta captura tomada silenciosamente en un dispositivo real:
 - Vista: ${vistaNombre} (${subctx})
 - Dispositivo y pantalla: ${disp.etiqueta} | ${tema}
@@ -2844,7 +2845,7 @@ Devuelve ÚNICAMENTE un JSON válido (sin texto fuera del JSON):
     if (boxVel) {
       const bTit = boxVel.querySelector("b");
       if (bTit && bTit.textContent.includes("Monitor de Velocidad")) {
-        bTit.textContent = `⚡ Monitor de Velocidad y Tiempos (${window.SYSO_APP_VERSION || "V6.74"})`;
+        bTit.textContent = `⚡ Monitor de Velocidad y Tiempos (${window.SYSO_APP_VERSION || "V6.75"})`;
       }
     }
 
@@ -2918,7 +2919,7 @@ Devuelve ÚNICAMENTE un JSON válido (sin texto fuera del JSON):
   // 5. INICIALIZACIÓN V6.70
   // =========================================================================
   function fijarVersionV670() {
-    const ver = window.SYSO_APP_VERSION || "V6.74";
+    const ver = window.SYSO_APP_VERSION || "V6.75";
     document.title = `Gestión SySO ${ver} - Industrial Cloud IA`;
     const badge = document.querySelector(".version-badge");
     if (badge) badge.innerText = ver;

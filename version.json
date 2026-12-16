@@ -1,6 +1,6 @@
 {
-  "version": "V6.74",
-  "build": "674",
+  "version": "V6.75",
+  "build": "675",
   "updatedAt": "2026-12-16",
   "modules": [
     "fcm-sos.js",
