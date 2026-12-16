@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO HISTORIAL + OJO VISUAL AUTÓNOMO + PUENTE MENTOR Y COMPA IA (V6.75)
+// MÓDULO HISTORIAL + OJO VISUAL AUTÓNOMO + PANEL IA MÓVIL LIMPIO (V6.77)
 // =========================================================================
 (function () {
   const FB_URL = "https://syso-industrial-default-rtdb.firebaseio.com";
@@ -1316,7 +1316,7 @@
         rol: (usuarioActivo() && usuarioActivo().rol) || "Sin sesión",
         dispositivo: disp.etiqueta,
         pantalla: disp.pantalla,
-        version: (window.SYSO_APP_VERSION || "V6.75"),
+        version: (window.SYSO_APP_VERSION || "V6.77"),
         veces,
         fecha: fechaStr,
         ts: ahora,
@@ -1688,7 +1688,7 @@
     const lista = sensoresPlantaNube || [];
     if (lista.length === 0) return alert("✅ No hay reportes activos de sensores en toda la planta.");
     const texto = [
-      `=== REPORTE DE SENSORES DE TODA LA PLANTA (SySO ${window.SYSO_APP_VERSION || "V6.75"}) ===`,
+      `=== REPORTE DE SENSORES DE TODA LA PLANTA (SySO ${window.SYSO_APP_VERSION || "V6.77"}) ===`,
       `Total incidentes activos: ${lista.length}`,
       ``
     ].concat(lista.map((e, i) =>
@@ -1815,7 +1815,7 @@
     const firma = anomalias.map((a) => `${a.tipo}:${a.detalle}`).sort().join("|");
 
     return {
-      version: (window.SYSO_APP_VERSION || "V6.75"),
+      version: (window.SYSO_APP_VERSION || "V6.77"),
       mesAnalizado: mesActual,
       firmaAnomalias: firma,
       anomaliasLocales: anomalias,
@@ -1856,6 +1856,10 @@
     const ackSig = localStorage.getItem(ACK_SIG_KEY) || "";
     const hayNuevas = total > 0 && paquete.firmaAnomalias !== ackSig;
 
+    // Solo insignia discreta en la barra inferior junto a Ajustes (sin cartel superior molesto)
+    const oldBar = document.getElementById("bannerAlertaIAAutonoma");
+    if (oldBar) oldBar.remove();
+
     const tabAj = document.getElementById("tabBtnAjustes");
     if (tabAj) {
       let badge = document.getElementById("badgeAlertaIATab");
@@ -1864,35 +1868,13 @@
         if (!badge) {
           badge = document.createElement("span");
           badge.id = "badgeAlertaIATab";
-          badge.style.cssText = "position:absolute;top:2px;right:18%;background:#6366f1;color:#fff;border:1.5px solid #fff;border-radius:10px;padding:0 5px;font-size:10px;font-weight:bold;line-height:15px;";
+          badge.style.cssText = "position:absolute;top:2px;right:16%;background:#2563eb;color:#fff;border:1.5px solid #f8fafc;border-radius:10px;padding:0 5px;font-size:10px;font-weight:bold;line-height:15px;";
           tabAj.appendChild(badge);
         }
         badge.textContent = `🧠${total}`;
       } else if (badge) {
         badge.remove();
       }
-    }
-
-    let bar = document.getElementById("bannerAlertaIAAutonoma");
-    if (hayNuevas) {
-      if (!bar) {
-        bar = document.createElement("div");
-        bar.id = "bannerAlertaIAAutonoma";
-        bar.style.cssText = "max-width:936px;margin:8px auto 0 auto;background:linear-gradient(90deg,#4f46e5,#6366f1);color:#fff;padding:8px 12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;box-shadow:0 2px 8px rgba(79,70,229,0.3);";
-        const shell = document.querySelector(".app-shell");
-        if (shell) shell.insertBefore(bar, shell.firstChild);
-      }
-      const ejemplo = paquete.anomaliasLocales[0] ? paquete.anomaliasLocales[0].detalle : "";
-      bar.innerHTML = `
-        <div style="flex:1;min-width:190px;">
-          <b>🧠 IA detectó ${total} anomalía(s):</b> ${escHtml(ejemplo)}${total > 1 ? ` (+${total - 1} más)` : ""}
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn-small btn-warning" style="color:#000;" onclick="irACerebroIAUnificado()">🔎 Ver y Corregir</button>
-          <button type="button" class="btn-small btn-dark" onclick="marcarAnomaliasIARevisadas()">✅ Revisado</button>
-        </div>`;
-    } else if (bar) {
-      bar.remove();
     }
   }
 
@@ -2018,157 +2000,161 @@
     const det = paquete.detallesAccionables || {};
     const bloques = [];
 
-    // 0. Sensores globales de toda la planta (Márgenes, Trabas, Errores JS y Salidas inesperadas de TODOS los usuarios)
+    // 0. Sensores globales de toda la planta (sin scroll encerrado, tipografía cómoda 13px, paleta sobria)
     if (det.sensoresPlanta && det.sensoresPlanta.length > 0) {
-      const iconMap = {
-        OJO_VISUAL: { ico: "👁️", nom: "Ojo Visual IA", col: "#be185d" },
-        MENTOR_UX: { ico: "🎓", nom: "Mentor Novatos", col: "#059669" },
-        USABILIDAD_UX: { ico: "🧭", nom: "Usabilidad UX", col: "#0891b2" },
-        EMBUDO_UX: { ico: "📉", nom: "Abandono Flujo", col: "#9333ea" },
-        MARGEN_UX: { ico: "📐", nom: "Margen/Corte", col: "#7c3aed" },
-        DISENO_UX: { ico: "🎨", nom: "Diseño/Alineación", col: "#db2777" },
-        FRUSTRACION_UX: { ico: "😤", nom: "Clics Repetidos", col: "#ea580c" },
-        TRABA_UI: { ico: "🐢", nom: "Traba/Lentitud", col: "#d97706" },
-        ERROR_JS: { ico: "💥", nom: "Error Técnico", col: "#dc2626" },
-        SALIDA_INESPERADA: { ico: "🚪", nom: "Salida sin guardar", col: "#0284c7" }
+      const tagMap = {
+        OJO_VISUAL: { ico: "👁️", nom: "Diseño Visual", cls: "syso-pill-info" },
+        MENTOR_UX: { ico: "🎓", nom: "Novato", cls: "syso-pill-info" },
+        USABILIDAD_UX: { ico: "🧭", nom: "Usabilidad", cls: "syso-pill-info" },
+        EMBUDO_UX: { ico: "📉", nom: "Abandono", cls: "syso-pill-warn" },
+        MARGEN_UX: { ico: "📐", nom: "Margen", cls: "syso-pill-warn" },
+        DISENO_UX: { ico: "🎨", nom: "Alineación", cls: "syso-pill-warn" },
+        FRUSTRACION_UX: { ico: "😤", nom: "Clics Rep.", cls: "syso-pill-warn" },
+        TRABA_UI: { ico: "🐢", nom: "Lentitud", cls: "syso-pill-warn" },
+        ERROR_JS: { ico: "💥", nom: "Error", cls: "syso-pill-danger" },
+        SALIDA_INESPERADA: { ico: "🚪", nom: "Salida", cls: "syso-pill-warn" }
       };
+
       const filasSens = det.sensoresPlanta.map((ev) => {
-        const m = iconMap[ev.tipo] || { ico: "📡", nom: ev.tipo || "Sensor", col: "#4f46e5" };
+        const m = tagMap[ev.tipo] || { ico: "📡", nom: ev.tipo || "Sensor", cls: "syso-pill-info" };
         const lineaSol = ev.solucion
-          ? `<br><span style="color:var(--primary);font-size:11px;">🛠️ ${escHtml(ev.solucion)}</span>`
+          ? `<div style="color:var(--text-muted);font-size:12px;margin-top:3px;">🛠️ ${escHtml(ev.solucion)}</div>`
           : "";
         const btnCap = ev.fotoId
-          ? `<button type="button" class="btn-small btn-info" style="padding:3px 8px;font-size:10.5px;" onclick="verCapturaOjoVisualSensorIA('${escHtml(ev.fotoId)}','${escHtml(ev.usuario || "")}','${escHtml(ev.modulo || "")}')">👁️ Ver Captura</button>`
+          ? `<button type="button" class="btn-small btn-info" style="padding:6px 10px;font-size:12px;" onclick="verCapturaOjoVisualSensorIA('${escHtml(ev.fotoId)}','${escHtml(ev.usuario || "")}','${escHtml(ev.modulo || "")}')">👁️ Captura</button>`
           : "";
         return `
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed var(--border);">
-            <div style="flex:1;min-width:190px;font-size:11.5px;line-height:1.35;">
-              <span style="background:${m.col};color:#fff;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:bold;">${m.ico} ${m.nom}</span>
-              <b> ${escHtml(ev.usuario)}</b> <small class="text-muted">(${escHtml(ev.dispositivo || ev.pantalla || "")})</small>
-              ${ev.veces > 1 ? `<span style="background:#fee2e2;color:#b91c1c;padding:1px 5px;border-radius:5px;font-size:10px;font-weight:bold;">${ev.veces}x</span>` : ""}
-              <br><b>[${escHtml(ev.modulo)}]</b> ${escHtml(ev.detalle)}${lineaSol}
-              <br><small class="text-muted">🕒 ${escHtml(ev.fecha || "")}</small>
+          <div class="syso-ia-row">
+            <div style="margin-bottom:4px;">
+              <span class="syso-pill-tag ${m.cls}">${m.ico} ${m.nom}</span>
+              <b>${escHtml(ev.usuario)}</b>
+              ${ev.veces > 1 ? `<span class="syso-pill-tag syso-pill-danger">${ev.veces}x</span>` : ""}
             </div>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
-              ${btnCap}
-              <button type="button" class="btn-small btn-success" style="padding:3px 8px;font-size:10.5px;" onclick="resolverEventoSensorIA('${escHtml(ev.id)}')">✅ Resuelto</button>
+            <div style="color:var(--text);font-size:13px;"><b>[${escHtml(ev.modulo)}]</b> ${escHtml(ev.detalle)}</div>
+            ${lineaSol}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;">
+              <small class="text-muted" style="font-size:11.5px;">${escHtml(ev.dispositivo || "")} • ${escHtml(ev.fecha || "")}</small>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${btnCap}
+                <button type="button" class="btn-small btn-success" style="padding:6px 12px;font-size:12px;" onclick="resolverEventoSensorIA('${escHtml(ev.id)}')">✅ Resuelto</button>
+              </div>
             </div>
           </div>`;
       }).join("");
 
       bloques.push(`
-        <details style="background:var(--card-bg);border:1.5px solid #4f46e5;border-left:5px solid #4f46e5;border-radius:8px;padding:8px 10px;margin-top:8px;" open>
-          <summary style="font-weight:bold;font-size:12px;color:#4f46e5;cursor:pointer;">📡 Sensores de Toda la Planta (${det.sensoresPlanta.length} reporte(s) de usuarios)</summary>
-          <div style="margin-top:4px;max-height:260px;overflow-y:auto;">${filasSens}</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
-            <button type="button" class="btn-small btn-info" style="padding:4px 9px;font-size:11px;" onclick="copiarReporteSensoresPlantaIA()">📋 Copiar para Gemini</button>
-            <button type="button" class="btn-small btn-dark" style="padding:4px 9px;font-size:11px;" onclick="limpiarTodosSensoresIA()">🧹 Limpiar todos</button>
+        <details class="syso-ia-block" open>
+          <summary>📡 Reportes de Celulares y PCs (${det.sensoresPlanta.length})</summary>
+          <div style="margin-top:6px;">${filasSens}</div>
+          <div style="margin-top:8px;">
+            <button type="button" class="btn-small btn-outline" style="width:100%;padding:8px;font-size:12px;" onclick="limpiarTodosSensoresIA()">🧹 Marcar todos los reportes como resueltos</button>
           </div>
         </details>`);
     }
 
-    // 1. Equipos sin ubicación (con código exacto, botón directo a editar y delegación)
-    if (det.sinUbicacion && det.sinUbicacion.length > 0) {
-      registrarAccionDelegacion("SIN_UBI", `📍 Equipos sin ubicación exacta (${det.sinUbicacion.length})`, det.sinUbicacion);
-      const filas = det.sinUbicacion.map((it) => `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 0;border-bottom:1px dashed var(--border);">
-          <div><b>${escHtml(it.id)}</b> — <small class="text-muted">📍 ${escHtml(it.seccion)} (${escHtml(it.grupo)})</small></div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button type="button" class="btn-small btn-warning" style="color:#000;padding:3px 8px;font-size:11px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','EDITAR_EQ')">✏️ Editar en Equipos</button>
-            <button type="button" class="btn-small btn-info" style="padding:3px 8px;font-size:11px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','CONTROL')">📋 Ir a Control</button>
-          </div>
-        </div>`).join("");
-      bloques.push(`
-        <div style="background:var(--card-bg);border:1.5px solid #f59e0b;border-left:5px solid #f59e0b;border-radius:8px;padding:8px 10px;margin-top:8px;">
-          <div style="font-weight:bold;font-size:12px;color:#b45309;margin-bottom:4px;">📍 Equipos sin ubicación exacta (${det.sinUbicacion.length}):</div>
-          ${filas}
-          ${renderBarraDelegacion("SIN_UBI")}
-        </div>`);
-    }
-
-    // 2. Contradicciones en Historial (OK con nota de falla)
+    // 1. Contradicciones en Historial (prioridad alta)
     if (det.contradicciones && det.contradicciones.length > 0) {
       registrarAccionDelegacion("CONTRADICCIONES", `🧠 Controles a corregir en Historial (${det.contradicciones.length})`, det.contradicciones);
       const filas = det.contradicciones.map((it) => `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 0;border-bottom:1px dashed var(--border);">
-          <div style="flex:1;min-width:170px;"><b>${escHtml(it.id)}</b> <small class="text-muted">(${escHtml(it.seccion)} • ${escHtml(it.inspector)})</small><br><small style="color:#b45309;">⚠️ ${escHtml(it.detalle)}</small></div>
-          <button type="button" class="btn-small btn-warning" style="color:#000;padding:4px 9px;font-size:11px;" onclick="irDirectoAHistorialIA('${escHtml(it.id)}','${escHtml(it.uid)}','${escHtml(it.fecha)}',true)">✏️ Corregir en Historial</button>
+        <div class="syso-ia-row">
+          <div><b>${escHtml(it.id)}</b> <small class="text-muted">(${escHtml(it.seccion)} • ${escHtml(it.inspector)})</small></div>
+          <div style="color:var(--warn-text);font-size:12.5px;margin:3px 0 6px 0;">⚠️ ${escHtml(it.detalle)}</div>
+          <button type="button" class="btn-small btn-primary" style="padding:6px 11px;font-size:12px;" onclick="irDirectoAHistorialIA('${escHtml(it.id)}','${escHtml(it.uid)}','${escHtml(it.fecha)}',true)">✏️ Corregir en Historial</button>
         </div>`).join("");
       bloques.push(`
-        <div style="background:var(--card-bg);border:1.5px solid #dc3545;border-left:5px solid #dc3545;border-radius:8px;padding:8px 10px;margin-top:8px;">
-          <div style="font-weight:bold;font-size:12px;color:var(--danger);margin-bottom:4px;">🧠 Contradicciones detectadas en Controles (${det.contradicciones.length}):</div>
-          ${filas}
-          ${renderBarraDelegacion("CONTRADICCIONES")}
-        </div>`);
+        <details class="syso-ia-block" open>
+          <summary>⚠️ Contradicciones en Controles (${det.contradicciones.length})</summary>
+          <div style="margin-top:4px;">${filas}${renderBarraDelegacion("CONTRADICCIONES")}</div>
+        </details>`);
     }
 
-    // 3. Fallas activas en planta
-    if (det.fallasActivas && det.fallasActivas.length > 0) {
-      registrarAccionDelegacion("FALLAS_ACTIVAS", `🚨 Fallas activas para mantenimiento (${det.fallasActivas.length})`, det.fallasActivas);
-      const filas = det.fallasActivas.map((it) => `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 0;border-bottom:1px dashed var(--border);">
-          <div style="flex:1;min-width:170px;"><b>${escHtml(it.id)}</b> <small class="text-muted">(${escHtml(it.seccion)} • ${escHtml(it.ubicacion || "Sin ubic.")})</small><br><small style="color:var(--danger);">🚨 ${escHtml(it.detalle)}</small></div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button type="button" class="btn-small btn-info" style="padding:3px 8px;font-size:11px;" onclick="irDirectoAHistorialIA('${escHtml(it.id)}','','',false)">📊 Historial</button>
-            <button type="button" class="btn-small btn-dark" style="padding:3px 8px;font-size:11px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','VER_EQ')">📦 Ver Equipo</button>
+    // 2. Equipos sin ubicación
+    if (det.sinUbicacion && det.sinUbicacion.length > 0) {
+      registrarAccionDelegacion("SIN_UBI", `📍 Equipos sin ubicación exacta (${det.sinUbicacion.length})`, det.sinUbicacion);
+      const filas = det.sinUbicacion.map((it) => `
+        <div class="syso-ia-row">
+          <div style="margin-bottom:5px;"><b>${escHtml(it.id)}</b> — <small class="text-muted">${escHtml(it.seccion)} (${escHtml(it.grupo)})</small></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-small btn-primary" style="padding:6px 10px;font-size:12px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','EDITAR_EQ')">✏️ Editar</button>
+            <button type="button" class="btn-small btn-outline" style="padding:6px 10px;font-size:12px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','CONTROL')">📋 Control</button>
           </div>
         </div>`).join("");
       bloques.push(`
-        <details style="background:var(--card-bg);border:1px solid #dc3545;border-left:5px solid #dc3545;border-radius:8px;padding:7px 10px;margin-top:8px;" open>
-          <summary style="font-weight:bold;font-size:12px;color:var(--danger);cursor:pointer;">🚨 Fallas activas en planta (${det.fallasActivas.length}) — Ver / Pasar a encargado</summary>
+        <details class="syso-ia-block">
+          <summary>📍 Equipos sin ubicación (${det.sinUbicacion.length})</summary>
+          <div style="margin-top:4px;">${filas}${renderBarraDelegacion("SIN_UBI")}</div>
+        </details>`);
+    }
+
+    // 3. Fallas activas
+    if (det.fallasActivas && det.fallasActivas.length > 0) {
+      registrarAccionDelegacion("FALLAS_ACTIVAS", `🚨 Fallas activas para mantenimiento (${det.fallasActivas.length})`, det.fallasActivas);
+      const filas = det.fallasActivas.map((it) => `
+        <div class="syso-ia-row">
+          <div><b>${escHtml(it.id)}</b> <small class="text-muted">(${escHtml(it.seccion)})</small></div>
+          <div style="color:var(--danger);font-size:12.5px;margin:3px 0 6px 0;">🚨 ${escHtml(it.detalle)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-small btn-primary" style="padding:6px 10px;font-size:12px;" onclick="irDirectoAHistorialIA('${escHtml(it.id)}','','',false)">📊 Historial</button>
+            <button type="button" class="btn-small btn-outline" style="padding:6px 10px;font-size:12px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','VER_EQ')">📦 Ver Equipo</button>
+          </div>
+        </div>`).join("");
+      bloques.push(`
+        <details class="syso-ia-block" open>
+          <summary>🚨 Fallas activas en planta (${det.fallasActivas.length})</summary>
           <div style="margin-top:4px;">${filas}${renderBarraDelegacion("FALLAS_ACTIVAS")}</div>
         </details>`);
     }
 
-    // 4. Equipos vencidos o botiquines agotados
+    // 4. Vencidos o agotados
     if (det.vencidosOAgotados && det.vencidosOAgotados.length > 0) {
       registrarAccionDelegacion("VENCIDOS", `⏱️ Equipos vencidos o insumos agotados (${det.vencidosOAgotados.length})`, det.vencidosOAgotados);
       const filas = det.vencidosOAgotados.map((it) => `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 0;border-bottom:1px dashed var(--border);">
-          <div style="flex:1;min-width:170px;"><b>${escHtml(it.id)}</b> <small class="text-muted">(${escHtml(it.seccion)} • ${escHtml(it.grupo)})</small><br><small style="color:#b45309;">⏱️ ${escHtml(it.detalle)}</small></div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button type="button" class="btn-small btn-warning" style="color:#000;padding:3px 8px;font-size:11px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','EDITAR_EQ')">✏️ Editar</button>
-            <button type="button" class="btn-small btn-info" style="padding:3px 8px;font-size:11px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','CONTROL')">📋 Control</button>
+        <div class="syso-ia-row">
+          <div><b>${escHtml(it.id)}</b> <small class="text-muted">(${escHtml(it.seccion)} • ${escHtml(it.grupo)})</small></div>
+          <div style="color:var(--warn-text);font-size:12.5px;margin:3px 0 6px 0;">⏱️ ${escHtml(it.detalle)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-small btn-primary" style="padding:6px 10px;font-size:12px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','EDITAR_EQ')">✏️ Editar</button>
+            <button type="button" class="btn-small btn-outline" style="padding:6px 10px;font-size:12px;" onclick="irDirectoAEquipoIA('${escHtml(it.id)}','CONTROL')">📋 Control</button>
           </div>
         </div>`).join("");
       bloques.push(`
-        <details style="background:var(--card-bg);border:1px solid #d97706;border-left:5px solid #d97706;border-radius:8px;padding:7px 10px;margin-top:8px;">
-          <summary style="font-weight:bold;font-size:12px;color:#b45309;cursor:pointer;">⏱️ Vencidos o insumos agotados (${det.vencidosOAgotados.length}) — Ver códigos y delegar</summary>
+        <details class="syso-ia-block">
+          <summary>⏱️ Vencidos o agotados (${det.vencidosOAgotados.length})</summary>
           <div style="margin-top:4px;">${filas}${renderBarraDelegacion("VENCIDOS")}</div>
         </details>`);
     }
 
-    // 5. Usuarios con PIN débil
+    // 5. PIN débil
     if (det.pinesDebiles && det.pinesDebiles.length > 0) {
       const filas = det.pinesDebiles.map((u) => `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 0;border-bottom:1px dashed var(--border);">
-          <span>🔐 <b>${escHtml(u.nombre)}</b> <small class="text-muted">(${escHtml(u.secciones)})</small></span>
-          <button type="button" class="btn-small btn-s-edit" style="padding:3px 8px;font-size:11px;" onclick="irDirectoAUsuarioIA('${escHtml(u.nombre)}')">✏️ Cambiar PIN</button>
+        <div class="syso-ia-row" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span>🔐 <b>${escHtml(u.nombre)}</b></span>
+          <button type="button" class="btn-small btn-outline" style="padding:6px 10px;font-size:12px;" onclick="irDirectoAUsuarioIA('${escHtml(u.nombre)}')">✏️ Cambiar PIN</button>
         </div>`).join("");
       bloques.push(`
-        <details style="background:var(--card-bg);border:1px solid #6366f1;border-left:5px solid #6366f1;border-radius:8px;padding:7px 10px;margin-top:8px;">
-          <summary style="font-weight:bold;font-size:12px;color:#6366f1;cursor:pointer;">🔐 Personal con PIN débil o 1234 (${det.pinesDebiles.length})</summary>
+        <details class="syso-ia-block">
+          <summary>🔐 Personal con PIN débil (${det.pinesDebiles.length})</summary>
           <div style="margin-top:4px;">${filas}</div>
         </details>`);
     }
 
-    // 6. Equipos sin foto de referencia agrupados por sección (para pasar por encargado de sección)
+    // 6. Equipos sin foto agrupados por sección
     const secsSinFoto = Object.keys(det.sinFotoPorSeccion || {}).sort(ordenarNat);
     if (secsSinFoto.length > 0) {
       const filasSec = secsSinFoto.map((sec, idx) => {
         const listaS = det.sinFotoPorSeccion[sec];
         const cl = `SINFOTO_${idx}`;
         registrarAccionDelegacion(cl, `📷 Equipos sin foto de referencia en ${sec} (${listaS.length})`, listaS);
-        const muestra = listaS.slice(0, 6).map((x) => x.id).join(", ") + (listaS.length > 6 ? ` (+${listaS.length - 6} más)` : "");
+        const muestra = listaS.slice(0, 5).map((x) => x.id).join(", ") + (listaS.length > 5 ? ` (+${listaS.length - 5} más)` : "");
         return `
-          <div style="padding:6px 0;border-bottom:1px dashed var(--border);">
-            <div style="font-size:11.5px;"><b>📍 ${escHtml(sec)} (${listaS.length}):</b> <span class="text-muted">${escHtml(muestra)}</span></div>
+          <div class="syso-ia-row">
+            <div style="font-size:12.5px;"><b>📍 ${escHtml(sec)} (${listaS.length}):</b> <span class="text-muted">${escHtml(muestra)}</span></div>
             ${renderBarraDelegacion(cl)}
           </div>`;
       }).join("");
       bloques.push(`
-        <details style="background:var(--card-bg);border:1px solid var(--border);border-left:5px solid #0284c7;border-radius:8px;padding:7px 10px;margin-top:8px;">
-          <summary style="font-weight:bold;font-size:12px;color:#0284c7;cursor:pointer;">📷 Equipos sin foto de referencia (${paquete.inventario.sinFotoRef}) — Pasar lista por sección</summary>
+        <details class="syso-ia-block">
+          <summary>📷 Equipos sin foto de referencia (${paquete.inventario.sinFotoRef})</summary>
           <div style="margin-top:4px;">${filasSec}</div>
         </details>`);
     }
@@ -2181,10 +2167,6 @@
     if (!box) return;
 
     const totalLoc = paquete.anomaliasLocales.length;
-    const estadoColor = parsed && parsed.estadoGeneral === "CRITICO"
-      ? "var(--danger)"
-      : (totalLoc > 0 || (parsed && parsed.estadoGeneral === "ATENCION") ? "#d97706" : "var(--success)");
-
     const htmlAccionables = construirBloquesAccionables(paquete);
 
     let bloqueGemini = "";
@@ -2211,52 +2193,44 @@
             registrarAccionDelegacion(claveGem, `🛠️ Revisión SySO: ${a.modulo || "Planta"}`, itemsParaMsg, msgGem);
 
             const esHist = normTexto(a.modulo).includes("historial");
-            const btnsEquipos = idsMencionados.slice(0, 6).map((id) =>
+            const btnsEquipos = idsMencionados.slice(0, 4).map((id) =>
               esHist
-                ? `<button type="button" class="btn-small btn-warning" style="color:#000;padding:3px 7px;font-size:10.5px;" onclick="irDirectoAHistorialIA('${escHtml(id)}','','',true)">✏️ ${escHtml(id)}</button>`
-                : `<button type="button" class="btn-small btn-warning" style="color:#000;padding:3px 7px;font-size:10.5px;" onclick="irDirectoAEquipoIA('${escHtml(id)}','EDITAR_EQ')">✏️ ${escHtml(id)}</button>`
+                ? `<button type="button" class="btn-small btn-primary" style="padding:5px 9px;font-size:11.5px;" onclick="irDirectoAHistorialIA('${escHtml(id)}','','',true)">✏️ ${escHtml(id)}</button>`
+                : `<button type="button" class="btn-small btn-primary" style="padding:5px 9px;font-size:11.5px;" onclick="irDirectoAEquipoIA('${escHtml(id)}','EDITAR_EQ')">✏️ ${escHtml(id)}</button>`
             ).join("");
 
             return `
-              <div style="border-left:4px solid ${a.gravedad === "ALTA" ? "var(--danger)" : "#f59e0b"};background:var(--card-bg);padding:7px 9px;border-radius:6px;margin-bottom:6px;font-size:12px;">
-                <b>[${escHtml(a.modulo || "App")}]</b> ${escHtml(a.problema || "")}<br>
-                <span style="color:var(--primary);">🛠️ Solución:</span> ${escHtml(a.solucionSugerida || "")}
-                <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">
+              <div class="syso-ia-row">
+                <div style="font-size:13px;"><b>[${escHtml(a.modulo || "App")}]</b> ${escHtml(a.problema || "")}</div>
+                <div style="font-size:12.5px;color:var(--text-muted);margin-top:3px;">🛠️ ${escHtml(a.solucionSugerida || "")}</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
                   ${btnsEquipos}
-                  <button type="button" class="btn-small btn-success" style="padding:3px 7px;font-size:10.5px;" onclick="delegarHallazgoIA('${escHtml(claveGem)}','WHATSAPP')">📲 WhatsApp</button>
-                  <button type="button" class="btn-small btn-primary" style="padding:3px 7px;font-size:10.5px;" onclick="delegarHallazgoIA('${escHtml(claveGem)}','AVISO')">🔔 Aviso</button>
+                  <button type="button" class="btn-small btn-success" style="padding:5px 9px;font-size:11.5px;" onclick="delegarHallazgoIA('${escHtml(claveGem)}','WHATSAPP')">📲 WhatsApp</button>
+                  <button type="button" class="btn-small btn-outline" style="padding:5px 9px;font-size:11.5px;" onclick="delegarHallazgoIA('${escHtml(claveGem)}','AVISO')">🔔 Aviso</button>
                 </div>
               </div>`;
           }).join("")
-        : '<div style="color:var(--success);font-size:12px;font-weight:bold;">✅ Gemini no encontró fallas estructurales nuevas.</div>';
-
-      const bloqueAprend = parsed.aprendizajeNuevo
-        ? `<div style="margin-top:6px;padding:6px 8px;background:rgba(99,102,241,0.1);border-radius:6px;font-size:11.5px;"><b>📚 Nuevo aprendizaje guardado:</b> ${escHtml(parsed.aprendizajeNuevo)}</div>`
-        : "";
+        : '<div style="color:var(--success);font-size:13px;font-weight:bold;padding:4px 0;">✅ Sin fallas estructurales nuevas.</div>';
 
       bloqueGemini = `
-        <div style="margin-top:10px;border-top:1px dashed var(--border);padding-top:8px;">
-          <div style="font-size:12px;margin-bottom:6px;">
-            <b style="color:${estadoColor};">🧠 Diagnóstico Gemini (${escHtml(modeloUsado)}${esAuto ? " • Automático" : ""}):</b> ${escHtml(parsed.resumen || "")}
-          </div>
+        <details class="syso-ia-block" open>
+          <summary>🧠 Diagnóstico Gemini (${escHtml(modeloUsado)}${esAuto ? " • Auto" : ""})</summary>
+          <div style="font-size:13px;margin:6px 0;line-height:1.45;">${escHtml(parsed.resumen || "")}</div>
           ${listaAnom}
-          ${bloqueAprend}
-        </div>`;
+        </details>`;
     } else if (textoBruto) {
-      bloqueGemini = `<div style="margin-top:10px;border-top:1px dashed var(--border);padding-top:8px;font-size:12px;line-height:1.45;"><b>🧠 Diagnóstico Gemini (${escHtml(modeloUsado)}):</b><br>${escHtml(textoBruto).replace(/\n/g, "<br>")}</div>`;
+      bloqueGemini = `<div class="syso-ia-block" style="font-size:13px;line-height:1.45;"><b>🧠 Diagnóstico Gemini:</b><br>${escHtml(textoBruto).replace(/\n/g, "<br>")}</div>`;
     }
 
-    const htmlLocal = `
-      <div style="font-size:12px;line-height:1.45;">
-        <b>🔎 Radiografía en Vivo (${escHtml(paquete.mesAnalizado)}):</b>
-        ${paquete.inventario.totalEquiposFisicos} equipos físicos |
-        ${paquete.inventario.fallasActivas} falla(s) activa(s) |
-        ${paquete.inventario.vencidosOAgotados} venc./agot. |
-        <b style="color:${totalLoc > 0 ? "var(--danger)" : "var(--success)"};">${totalLoc} anomalía(s) detectada(s)</b>
-        ${htmlAccionables}
-      </div>`;
+    const vacioHtml = !htmlAccionables && !bloqueGemini
+      ? '<div class="syso-ia-block" style="text-align:center;font-size:13px;color:var(--success);font-weight:bold;">✅ Todo en orden: sin anomalías ni reportes pendientes.</div>'
+      : "";
 
-    box.innerHTML = `<div style="background:var(--input-bg);border:1.5px solid #6366f1;border-radius:8px;padding:10px;">${htmlLocal}${bloqueGemini}</div>`;
+    const btnAck = totalLoc > 0
+      ? `<div style="margin-top:8px;"><button type="button" class="btn-small btn-outline" style="width:100%;padding:8px;font-size:12px;" onclick="marcarAnomaliasIARevisadas()">✅ Quitar globito de notificación en Ajustes</button></div>`
+      : "";
+
+    box.innerHTML = `${bloqueGemini}${htmlAccionables}${vacioHtml}${btnAck}`;
     box.classList.remove("hidden");
   }
 
@@ -2266,7 +2240,7 @@
     const btn = document.getElementById("btnAnalizarTodoIAV670");
     if (btn && !silencioso) {
       btn.disabled = true;
-      btn.innerText = "⏳ Analizando app, datos y márgenes...";
+      btn.innerText = "⏳ Analizando...";
     }
 
     try {
@@ -2282,9 +2256,9 @@
 
     const apiKey = obtenerLlaveGeminiSeguraV670();
     if (!apiKey) {
-      ultimoInformeTexto = `INFORME IA LOCAL SYSO ${window.SYSO_APP_VERSION || "V6.75"} (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
+      ultimoInformeTexto = `INFORME IA LOCAL SYSO ${window.SYSO_APP_VERSION || "V6.77"} (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
       renderResultadoPanelUnificado(paquete, null, "", "", silencioso);
-      if (btn && !silencioso) { btn.disabled = false; btn.innerText = "🧠 Analizar Todo con IA"; }
+      if (btn && !silencioso) { btn.disabled = false; btn.innerText = "🧠 Analizar IA"; }
       auditoriaEnCurso = false;
       return;
     }
@@ -2366,7 +2340,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
       : (textoIA || "Sin hallazgos adicionales.");
 
     ultimoInformeTexto = [
-      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO ${window.SYSO_APP_VERSION || "V6.75"}) ===`,
+      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO ${window.SYSO_APP_VERSION || "V6.77"}) ===`,
       `Fecha: ${new Date().toLocaleString()} | Modelo: ${modeloUsado || "Local"}`,
       `Planta: ${paquete.inventario.totalEquiposFisicos} equipos | Fallas activas: ${paquete.inventario.fallasActivas} | Venc./Agot.: ${paquete.inventario.vencidosOAgotados}`,
       `Rendimiento: Arranque ${paquete.rendimiento.arranqueMs || 0} ms | Equipos ${paquete.rendimiento.ultimoRenderEquiposMs || 0} ms | Clic ${paquete.rendimiento.ultimoClicMs || 0} ms`,
@@ -2397,7 +2371,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
 
     if (btn && !silencioso) {
       btn.disabled = false;
-      btn.innerText = "🧠 Analizar Todo con IA";
+      btn.innerText = "🧠 Analizar IA";
       if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("✅ Análisis IA completo finalizado");
     }
     auditoriaEnCurso = false;
@@ -2407,7 +2381,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     const texto = ultimoInformeTexto || localStorage.getItem(LAST_REPORT_KEY) || "";
     if (!texto) {
       const paq = recopilarAnomaliasInstantaneas();
-      const base = `=== REPORTE RÁPIDO SYSO ${window.SYSO_APP_VERSION || "V6.75"} ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
+      const base = `=== REPORTE RÁPIDO SYSO ${window.SYSO_APP_VERSION || "V6.77"} ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
         (paq.anomaliasLocales.map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Sin anomalías.");
       if (navigator.clipboard) navigator.clipboard.writeText(base).then(() => mostrarToastGuardado && mostrarToastGuardado("📋 Reporte rápido copiado"));
       else prompt("Copia el reporte:", base);
@@ -2652,7 +2626,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     clearTimeout(ojoVisualIdleTimer);
     if (!ojoVisualPlantaHabilitado() || !usuarioActivo()) return;
 
-    const ver = window.SYSO_APP_VERSION || "V6.75";
+    const ver = window.SYSO_APP_VERSION || "V6.77";
     const sub = obtenerSubcontextoVisualActual();
     const tema = document.body.classList.contains("dark-mode") ? "dark" : "light";
     const pantalla = `${window.innerWidth}x${window.innerHeight}`;
@@ -2721,7 +2695,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
       const subctx = obtenerSubcontextoVisualActual();
       const pistasTxt = pistasGeometricas.length > 0 ? pistasGeometricas.join(" ; ") : "Ninguna detectada por geometría";
 
-      const promptSilencioso = `Eres el Ojo Visual IA autónomo de la app industrial "Gestión SySO" (${window.SYSO_APP_VERSION || "V6.75"}).
+      const promptSilencioso = `Eres el Ojo Visual IA autónomo de la app industrial "Gestión SySO" (${window.SYSO_APP_VERSION || "V6.77"}).
 Observa esta captura tomada silenciosamente en un dispositivo real:
 - Vista: ${vistaNombre} (${subctx})
 - Dispositivo y pantalla: ${disp.etiqueta} | ${tema}
@@ -2845,7 +2819,7 @@ Devuelve ÚNICAMENTE un JSON válido (sin texto fuera del JSON):
     if (boxVel) {
       const bTit = boxVel.querySelector("b");
       if (bTit && bTit.textContent.includes("Monitor de Velocidad")) {
-        bTit.textContent = `⚡ Monitor de Velocidad y Tiempos (${window.SYSO_APP_VERSION || "V6.75"})`;
+        bTit.textContent = `⚡ Monitor de Velocidad y Tiempos (${window.SYSO_APP_VERSION || "V6.77"})`;
       }
     }
 
@@ -2855,25 +2829,15 @@ Devuelve ÚNICAMENTE un JSON válido (sin texto fuera del JSON):
       const div = document.createElement("div");
       div.id = "panelCerebroIAUnificadoV670";
       div.className = "chart-card";
-      div.style.cssText = "border:2px solid #6366f1;";
+      div.style.cssText = "border:none;padding:0;background:transparent;";
       div.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
-          <b style="color:#6366f1;font-size:13px;">🧠 Centro IA Unificado (Vigilancia, Ojo Visual y Delegación)</b>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-            <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;margin:0;cursor:pointer;color:var(--text);">
-              <input type="checkbox" id="chkPilotoAutoIA" ${autoOn ? "checked" : ""} onchange="togglePilotoAutomaticoIA(this.checked)" style="width:auto;transform:scale(1.1);">
-              <span>🤖 Piloto Auto</span>
-            </label>
-            <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;margin:0;cursor:pointer;color:var(--text);" title="Captura y audita visualmente pantallas en silencio en todos los dispositivos de la planta">
-              <input type="checkbox" id="chkOjoVisualPlantaIA" ${ojoOn ? "checked" : ""} onchange="toggleOjoVisualPlantaIA(this.checked)" style="width:auto;transform:scale(1.1);">
-              <span>👁️ Ojo Visual en Planta</span>
-            </label>
-          </div>
+        <div id="sysoIaHeaderSwitches" style="display:none;">
+          <input type="checkbox" id="chkPilotoAutoIA" ${autoOn ? "checked" : ""} onchange="togglePilotoAutomaticoIA(this.checked)">
+          <input type="checkbox" id="chkOjoVisualPlantaIA" ${ojoOn ? "checked" : ""} onchange="toggleOjoVisualPlantaIA(this.checked)">
         </div>
-        <p class="text-muted" style="font-size:11.5px;margin-bottom:8px;">Observa en silencio el diseño, contraste, trabas, clics repetidos y datos en los celulares de toda la planta, sin que nadie tenga que subir capturas.</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
-          <button type="button" id="btnAnalizarTodoIAV670" class="btn-small" style="background:#6366f1;padding:9px 10px;font-size:12px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
-          <button type="button" class="btn-small btn-info" style="padding:9px 10px;font-size:12px;" onclick="copiarReporteIAUnificado()">📋 Copiar para Gemini</button>
+          <button type="button" id="btnAnalizarTodoIAV670" class="btn-small btn-primary" style="padding:10px 8px;font-size:13px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar IA</button>
+          <button type="button" class="btn-small btn-outline" style="padding:10px 8px;font-size:13px;" onclick="copiarReporteIAUnificado()">📋 Copiar</button>
         </div>
         <div id="resultadoCerebroIAUnificado" class="hidden"></div>
       `;
@@ -2919,7 +2883,7 @@ Devuelve ÚNICAMENTE un JSON válido (sin texto fuera del JSON):
   // 5. INICIALIZACIÓN V6.70
   // =========================================================================
   function fijarVersionV670() {
-    const ver = window.SYSO_APP_VERSION || "V6.75";
+    const ver = window.SYSO_APP_VERSION || "V6.77";
     document.title = `Gestión SySO ${ver} - Industrial Cloud IA`;
     const badge = document.querySelector(".version-badge");
     if (badge) badge.innerText = ver;

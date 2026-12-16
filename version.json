@@ -1,8 +1,9 @@
 {
-  "version": "V6.76",
-  "build": "676",
+  "version": "V6.77",
+  "build": "677",
   "updatedAt": "2026-12-16",
   "modules": [
+    "ui-pro.js",
     "fcm-sos.js",
     "avisos-syso.js",
     "historial-ia.js",
