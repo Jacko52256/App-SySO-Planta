@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO HISTORIAL AGRUPADO + PERMISOS ADMIN + SENSORES GLOBALES + IA (Auto-Versión)
+// MÓDULO HISTORIAL + OJO VISUAL AUTÓNOMO SILENCIOSO (TODOS LOS USUARIOS) + IA (V6.73)
 // =========================================================================
 (function () {
   const FB_URL = "https://syso-industrial-default-rtdb.firebaseio.com";
@@ -32,6 +32,13 @@
   let auditoriaEnCurso = false;
   let mapaAccionesIA = {};
   const SENSOR_PENDING_EXIT_KEY = "SySO_Sensor_PendingExit_V670";
+  const OJO_VIS_LOG_KEY = "SySO_OjoVisual_AuditLog_V673";
+  const OJO_VIS_DAILY_KEY = "SySO_OjoVisual_DailyCount_V673";
+  const HTML2CANVAS_CDN = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+  let html2canvasPromise = null;
+  let ojoVisualEnCurso = false;
+  let ultimoOjoVisualTS = 0;
+  let ultimoClicFrustracion = { clave: "", tsList: [] };
   let sensoresPlantaNube = [];
   let enviosSensorLocal = {};
   let ventanaEnviosSensor = [];
@@ -1017,69 +1024,218 @@
     return localStorage.getItem(AUTO_ON_KEY) !== "false";
   }
 
+  function parseColorRGBA(str) {
+    if (!str) return null;
+    const m = String(str).match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+    if (!m) return null;
+    return { r: parseFloat(m[1]), g: parseFloat(m[2]), b: parseFloat(m[3]), a: m[4] === undefined ? 1 : parseFloat(m[4]) };
+  }
+
+  function luminanciaRelativaRGB(c) {
+    const ch = [c.r, c.g, c.b].map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  }
+
+  function obtenerFondoEfectivoRGB(el) {
+    let cur = el;
+    for (let depth = 0; depth < 8 && cur && cur.nodeType === 1; depth++) {
+      const bg = parseColorRGBA(window.getComputedStyle(cur).backgroundColor);
+      if (bg && bg.a >= 0.65) return bg;
+      cur = cur.parentElement;
+    }
+    return document.body.classList.contains("dark-mode") ? { r: 11, g: 15, b: 25, a: 1 } : { r: 238, g: 242, b: 246, a: 1 };
+  }
+
+  function calcularContrasteElementoDOM(el, styleObj) {
+    try {
+      const fg = parseColorRGBA((styleObj || window.getComputedStyle(el)).color);
+      if (!fg || fg.a < 0.5) return null;
+      const bg = obtenerFondoEfectivoRGB(el);
+      const l1 = luminanciaRelativaRGB(fg);
+      const l2 = luminanciaRelativaRGB(bg);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    } catch (e) {
+      return null;
+    }
+  }
+
   window.ejecutarRadiografiaMargenesDOM = function () {
     const anchoVentana = window.innerWidth;
     const altoVentana = window.innerHeight;
-    const hallazgos = [];
+    const hallazgosMargen = [];
+    const hallazgosDiseno = [];
+
     const scrollHorizontalPx = Math.max(0, Math.round(document.documentElement.scrollWidth - anchoVentana));
     if (scrollHorizontalPx > 2) {
-      hallazgos.push(`Desborde horizontal global (+${scrollHorizontalPx}px en ${anchoVentana}x${altoVentana})`);
+      hallazgosMargen.push(`Desborde horizontal global (+${scrollHorizontalPx}px en ${anchoVentana}x${altoVentana})`);
     }
 
     const vistaActiva = document.querySelector(".view.active");
     const nombreVista = vistaActiva ? vistaActiva.id.replace("view-", "") : "general";
-    const els = document.querySelectorAll(".header button, .view.active .card, .view.active button, .view.active select, .view.active input, .view.active .accordion-header, .view.active .sub-grupo-header");
+
+    // Incluir botones Y enlaces con estilo de botón (ej. tel: y WhatsApp), inputs, selects y cabeceras
+    const els = document.querySelectorAll(
+      ".header button, .view.active .card, .view.active button, .view.active a.btn-small, .view.active a.btn, .view.active select, .view.active input, .view.active .accordion-header, .view.active .sub-grupo-header"
+    );
     let revisados = 0;
 
     for (let i = 0; i < els.length; i++) {
       const el = els[i];
+      if (el.closest(".hidden")) continue;
       const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) continue;
+      if (rect.width < 4 || rect.height < 4) continue;
       revisados++;
       const nom = (el.innerText || el.placeholder || el.id || el.tagName).replace(/\s+/g, " ").trim().slice(0, 38);
 
+      // 1. Cortes de borde derecho/izquierdo de pantalla
       if (rect.right > anchoVentana + 2) {
-        hallazgos.push(`[${nombreVista}] Corte borde derecho (+${Math.round(rect.right - anchoVentana)}px): "${nom}"`);
+        hallazgosMargen.push(`[${nombreVista}] Corte borde derecho (+${Math.round(rect.right - anchoVentana)}px): "${nom}"`);
       } else if (rect.left < -2) {
-        hallazgos.push(`[${nombreVista}] Desborde izquierdo (${Math.round(rect.left)}px): "${nom}"`);
+        hallazgosMargen.push(`[${nombreVista}] Desborde izquierdo (${Math.round(rect.left)}px): "${nom}"`);
       }
 
+      // 2. Desborde respecto a la tarjeta padre (.card)
       const cardPadre = el.closest(".card");
       if (cardPadre && el !== cardPadre) {
         const rc = cardPadre.getBoundingClientRect();
         if (rc.width > 0 && rect.right > rc.right + 3) {
-          hallazgos.push(`[${nombreVista}] Supera margen de tarjeta (+${Math.round(rect.right - rc.right)}px): "${nom}"`);
+          hallazgosMargen.push(`[${nombreVista}] Supera margen de tarjeta (+${Math.round(rect.right - rc.right)}px): "${nom}"`);
         }
       }
 
+      // 3. Texto recortado o botón excesivamente comprimido en 3+ líneas
       const st = window.getComputedStyle(el);
-      if ((el.tagName === "BUTTON" || el.tagName === "SELECT") && st.overflowX === "hidden" && el.scrollWidth > el.clientWidth + 6) {
-        hallazgos.push(`[${nombreVista}] Texto recortado en ${el.tagName}: "${nom}"`);
+      const esBotonOEnlace = el.tagName === "BUTTON" || el.tagName === "A";
+      if ((esBotonOEnlace || el.tagName === "SELECT") && st.overflowX === "hidden" && el.scrollWidth > el.clientWidth + 6) {
+        hallazgosDiseno.push(`[${nombreVista}] Texto recortado en ${el.tagName}: "${nom}"`);
+      }
+      if (esBotonOEnlace && (el.classList.contains("btn-small") || el.classList.contains("btn"))) {
+        const lh = parseFloat(st.lineHeight) || (parseFloat(st.fontSize) * 1.3) || 18;
+        const padV = (parseFloat(st.paddingTop) || 0) + (parseFloat(st.paddingBottom) || 0);
+        const lineasEst = (rect.height - padV) / lh;
+        if (lineasEst > 2.75 && nom.length > 6) {
+          hallazgosDiseno.push(`[${nombreVista}] Botón muy comprimido (${Math.round(lineasEst)} líneas): "${nom}"`);
+        }
+      }
+
+      // 3b. Botón demasiado pequeño para tocar con el dedo en celular
+      if (anchoVentana <= 560 && esBotonOEnlace && (el.classList.contains("btn-small") || el.classList.contains("btn"))) {
+        if ((rect.height < 25 || rect.width < 25) && nom.length > 1) {
+          hallazgosDiseno.push(`[${nombreVista}] Botón muy pequeño en móvil (${Math.round(rect.width)}x${Math.round(rect.height)}px): "${nom}"`);
+        }
+      }
+
+      // 3c. Contraste de color bajo (Modo Día / Modo Noche) en botones y cabeceras
+      if (esBotonOEnlace || el.classList.contains("accordion-header") || el.classList.contains("sub-grupo-header")) {
+        const ratio = calcularContrasteElementoDOM(el, st);
+        if (ratio !== null && ratio < 2.6 && nom.length > 2) {
+          hallazgosDiseno.push(`[${nombreVista}] Bajo contraste (${ratio.toFixed(1)}:1, difícil de leer): "${nom}"`);
+        }
       }
     }
 
-    document.querySelectorAll(".header-actions, .view.active .action-btns").forEach((barra) => {
-      const btns = Array.from(barra.querySelectorAll("button, a")).filter((b) => {
+    // 4. Botones encimados o con alturas desiguales en una misma fila horizontal
+    const contenedoresBotones = document.querySelectorAll(".header-actions, .view.active .action-btns, .view.active .card > div, .view.active .accordion-content > div");
+    contenedoresBotones.forEach((barra) => {
+      if (barra.closest(".hidden")) return;
+      const stB = window.getComputedStyle(barra);
+      if (stB.display !== "flex" && stB.display !== "grid") return;
+      const hijos = Array.from(barra.children).filter((b) => {
+        if (b.tagName !== "BUTTON" && b.tagName !== "A") return false;
         const r = b.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
+        return r.width > 10 && r.height > 10;
       });
-      for (let i = 0; i < btns.length; i++) {
-        for (let j = i + 1; j < btns.length; j++) {
-          const a = btns[i].getBoundingClientRect();
-          const b = btns[j].getBoundingClientRect();
+      if (hijos.length < 2) return;
+
+      for (let i = 0; i < hijos.length; i++) {
+        for (let j = i + 1; j < hijos.length; j++) {
+          const a = hijos[i].getBoundingClientRect();
+          const b = hijos[j].getBoundingClientRect();
+          const na = (hijos[i].innerText || "Botón").replace(/\s+/g, " ").trim().slice(0, 24);
+          const nb = (hijos[j].innerText || "Botón").replace(/\s+/g, " ").trim().slice(0, 24);
+
           const solapa = !(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1);
           if (solapa) {
-            const na = (btns[i].innerText || "Botón").replace(/\s+/g, " ").trim().slice(0, 20);
-            const nb = (btns[j].innerText || "Botón").replace(/\s+/g, " ").trim().slice(0, 20);
-            hallazgos.push(`[${nombreVista}] Botones encimados: "${na}" y "${nb}"`);
+            hallazgosMargen.push(`[${nombreVista}] Botones encimados: "${na}" y "${nb}"`);
+          } else if (Math.abs(a.top - b.top) <= 8 && Math.abs(a.height - b.height) > 10) {
+            hallazgosDiseno.push(`[${nombreVista}] Botones paralelos con altura desigual (${Math.round(a.height)}px vs ${Math.round(b.height)}px): "${na}" / "${nb}"`);
           }
         }
       }
     });
 
-    const unicos = [...new Set(hallazgos)].slice(0, 15);
-    anomaliasMargenPorVista[nombreVista] = unicos;
-    return { pantalla: `${anchoVentana}x${altoVentana}px`, vistaActiva: nombreVista, elementosRevisados: revisados, problemas: unicos };
+    // 5. Auditoría de simetría en listas de filas (Contactos, Usuarios, Secciones, Grupos, Equipos)
+    const listasCont = document.querySelectorAll(
+      ".view.active #boxContactosLecturaAjustes, .view.active #listaUsuarios, .view.active #listaSecciones, .view.active #listaGrupos, .view.active .sub-accordion.active .sub-accordion-content"
+    );
+    listasCont.forEach((cont) => {
+      if (cont.closest(".hidden")) return;
+      const rCont = cont.getBoundingClientRect();
+      if (rCont.width === 0 || rCont.height === 0) return;
+
+      const filas = Array.from(cont.children).filter((ch) => {
+        const r = ch.getBoundingClientRect();
+        return r.width > 50 && r.height > 16 && ch.querySelector("a.btn-small, button.btn-small");
+      });
+      if (filas.length < 2) return;
+
+      const filasEnLinea = [];
+      const filasQuebradas = [];
+      const anchosUnicoBoton = [];
+
+      filas.slice(0, 20).forEach((fila) => {
+        const btns = Array.from(fila.querySelectorAll(":scope > a.btn-small, :scope > button.btn-small, :scope > .action-btns > a.btn-small, :scope > .action-btns > button.btn-small"))
+          .filter((b) => b.getBoundingClientRect().width > 10);
+        const lblEl = fila.querySelector(":scope > span, :scope > div:first-child");
+        if (!lblEl || btns.length === 0) return;
+        const rLbl = lblEl.getBoundingClientRect();
+        const rBtn = btns[0].getBoundingClientRect();
+        const nomFila = (lblEl.innerText || "").replace(/\s+/g, " ").trim().slice(0, 32);
+        const nomBtn = (btns[0].innerText || "").replace(/\s+/g, " ").trim().slice(0, 26);
+
+        if (rBtn.top > rLbl.bottom - 3) {
+          filasQuebradas.push({ nomFila, nomBtn });
+        } else {
+          filasEnLinea.push({ nomFila, nomBtn });
+          if (btns.length === 1) {
+            anchosUnicoBoton.push({ w: Math.round(rBtn.width), left: Math.round(rBtn.left), nomBtn });
+          }
+        }
+      });
+
+      // Si algunas filas quedan en 1 línea y otra salta el botón abajo (caso Hospital / Urgencias)
+      if (filasEnLinea.length > 0 && filasQuebradas.length > 0) {
+        const ej = filasQuebradas[0];
+        hallazgosDiseno.push(`[${nombreVista}] Desalineación de fila (botón bajó a otra línea): "${ej.nomFila}" -> "${ej.nomBtn}"`);
+      }
+
+      // Si botones equivalentes de una columna tienen anchos distintos (> 10px diferencia)
+      if (anchosUnicoBoton.length >= 2) {
+        const ws = anchosUnicoBoton.map((x) => x.w);
+        const minW = Math.min(...ws);
+        const maxW = Math.max(...ws);
+        if (maxW - minW > 10) {
+          hallazgosDiseno.push(`[${nombreVista}] Botones con tamaños desparejos en lista (${minW}px a ${maxW}px, ej. "${anchosUnicoBoton[0].nomBtn}")`);
+        }
+      }
+    });
+
+    const margenesUnicos = [...new Set(hallazgosMargen)].slice(0, 10);
+    const disenosUnicos = [...new Set(hallazgosDiseno)].slice(0, 10);
+    const todosUnicos = [...new Set(margenesUnicos.concat(disenosUnicos))].slice(0, 15);
+    anomaliasMargenPorVista[nombreVista] = todosUnicos;
+
+    return {
+      pantalla: `${anchoVentana}x${altoVentana}px`,
+      vistaActiva: nombreVista,
+      elementosRevisados: revisados,
+      problemasMargen: margenesUnicos,
+      problemasDiseno: disenosUnicos,
+      problemas: todosUnicos
+    };
   };
 
   // =========================================================================
@@ -1124,7 +1280,7 @@
     return localStorage.getItem("SySO_LastDeviceUser") || "Sin sesión";
   }
 
-  function enviarEventoSensorANube(tipo, modulo, detalle, claveExtra = "", usarKeepalive = false) {
+  function enviarEventoSensorANube(tipo, modulo, detalle, claveExtra = "", usarKeepalive = false, extraCampos = null) {
     try {
       const usuario = obtenerNombreUsuarioSensor();
       const disp = obtenerInfoDispositivoSensor();
@@ -1160,10 +1316,11 @@
         rol: (usuarioActivo() && usuarioActivo().rol) || "Sin sesión",
         dispositivo: disp.etiqueta,
         pantalla: disp.pantalla,
-        version: (window.SYSO_APP_VERSION || "V6.71"),
+        version: (window.SYSO_APP_VERSION || "V6.73"),
         veces,
         fecha: fechaStr,
-        ts: ahora
+        ts: ahora,
+        ...(extraCampos && typeof extraCampos === "object" ? extraCampos : {})
       };
 
       fetch(`${FB_URL}/syso_master_config/sensoresPlanta/${encodeURIComponent(firmaKey)}.json`, {
@@ -1252,15 +1409,25 @@
       const u = usuarioActivo();
       if (!u) return;
       const rad = window.ejecutarRadiografiaMargenesDOM();
-      if (rad && Array.isArray(rad.problemas) && rad.problemas.length > 0) {
-        const topProbs = rad.problemas.slice(0, 3).join(" | ");
+      const mod = vistaNombre || (rad && rad.vistaActiva) || obtenerNombreVistaActiva();
+      if (rad && Array.isArray(rad.problemasMargen) && rad.problemasMargen.length > 0) {
         enviarEventoSensorANube(
           "MARGEN_UX",
-          vistaNombre || rad.vistaActiva || obtenerNombreVistaActiva(),
-          topProbs,
-          `margen_${rad.vistaActiva}_${rad.pantalla}`
+          mod,
+          rad.problemasMargen.slice(0, 3).join(" | "),
+          `margen_${mod}_${rad.pantalla}`
         );
       }
+      if (rad && Array.isArray(rad.problemasDiseno) && rad.problemasDiseno.length > 0) {
+        enviarEventoSensorANube(
+          "DISENO_UX",
+          mod,
+          rad.problemasDiseno.slice(0, 3).join(" | "),
+          `diseno_${mod}_${rad.pantalla}_${rad.problemasDiseno[0].slice(0, 35)}`
+        );
+      }
+      const huboHallazgoGeom = !!(rad && rad.problemas && rad.problemas.length > 0);
+      programarOjoVisualAutonomoSilencioso(mod, huboHallazgoGeom ? rad.problemas.slice(0, 3) : []);
     } catch (e) {}
   }
 
@@ -1309,6 +1476,26 @@
         const t0 = performance.now();
         const etiqueta = (target.innerText || target.id || target.tagName).replace(/\s+/g, " ").trim().slice(0, 36);
         const vista = obtenerNombreVistaActiva();
+
+        // Detector de frustración ("rage clicks"): 4+ toques seguidos en el mismo botón en < 2.5s
+        const ahoraClick = Date.now();
+        const claveClick = `${vista}|${etiqueta}`;
+        if (ultimoClicFrustracion.clave === claveClick) {
+          ultimoClicFrustracion.tsList = ultimoClicFrustracion.tsList.filter((t) => (ahoraClick - t) < 2500);
+          ultimoClicFrustracion.tsList.push(ahoraClick);
+        } else {
+          ultimoClicFrustracion = { clave: claveClick, tsList: [ahoraClick] };
+        }
+        if (ultimoClicFrustracion.tsList.length >= 4 && !/increment|sumar|agregar/i.test(etiqueta)) {
+          ultimoClicFrustracion.tsList = [];
+          enviarEventoSensorANube(
+            "FRUSTRACION_UX",
+            vista,
+            `Tocó repetidamente "${etiqueta}" (4+ veces en 2.5s) — posible traba o confusión de uso`,
+            `rage_${vista}_${etiqueta}`
+          );
+        }
+
         requestAnimationFrame(() => {
           const dt = Math.round(performance.now() - t0);
           if (dt > 650) {
@@ -1395,6 +1582,26 @@
       resizeTimer = setTimeout(() => ejecutarSensorMargenesTodos(obtenerNombreVistaActiva()), 850);
     }, { passive: true });
 
+    // 6. Ojo Visual Automático al abrir acordeones, desplegables o modales (en TODOS los dispositivos)
+    let uiScanTimer = null;
+    document.addEventListener("click", (ev) => {
+      try {
+        if (!usuarioActivo()) return;
+        const disparador = ev.target && ev.target.closest
+          ? ev.target.closest(".accordion-header, .sub-grupo-header, summary, .btn-sos-header, #btnAvisosHeader")
+          : null;
+        if (!disparador) return;
+        clearTimeout(uiScanTimer);
+        uiScanTimer = setTimeout(() => {
+          ejecutarSensorMargenesTodos(obtenerNombreVistaActiva());
+          if (esCreadorSeguro()) {
+            const paq = recopilarAnomaliasInstantaneas();
+            actualizarAvisoProactivoCreador(paq);
+          }
+        }, 420);
+      } catch (e) {}
+    }, { passive: true });
+
     // Envolver guardarRegistro para evitar falsos positivos al guardar un control
     if (typeof window.guardarRegistro === "function" && !window._sysoSaveSensorWrapV670) {
       const origSave = window.guardarRegistro;
@@ -1431,10 +1638,15 @@
 
   window.resolverEventoSensorIA = async function (idEvento) {
     if (!esCreadorSeguro() || !idEvento) return;
+    const evPrev = sensoresPlantaNube.find((x) => x.id === idEvento);
+    const fotoId = evPrev && evPrev.fotoId ? evPrev.fotoId : "";
     sensoresPlantaNube = sensoresPlantaNube.filter((x) => x.id !== idEvento);
     if (typeof config !== "undefined" && config && config.sensoresPlanta) delete config.sensoresPlanta[idEvento];
     try {
       await fetch(`${FB_URL}/syso_master_config/sensoresPlanta/${encodeURIComponent(idEvento)}.json`, { method: "DELETE" });
+      if (fotoId) {
+        fetch(`${FB_URL}/syso_photos/${encodeURIComponent(fotoId)}.json`, { method: "DELETE" }).catch(() => {});
+      }
     } catch (e) {}
     const paq = recopilarAnomaliasInstantaneas();
     actualizarAvisoProactivoCreador(paq);
@@ -1451,10 +1663,14 @@
   window.limpiarTodosSensoresIA = async function () {
     if (!esCreadorSeguro()) return;
     if (!confirm("🧹 ¿Limpiar todos los reportes de sensores de planta ya revisados?")) return;
+    const fotosABorrar = (sensoresPlantaNube || []).map((x) => x.fotoId).filter(Boolean);
     sensoresPlantaNube = [];
     if (typeof config !== "undefined" && config) config.sensoresPlanta = {};
     try {
       await fetch(`${FB_URL}/syso_master_config/sensoresPlanta.json`, { method: "DELETE" });
+      fotosABorrar.forEach((fid) => {
+        fetch(`${FB_URL}/syso_photos/${encodeURIComponent(fid)}.json`, { method: "DELETE" }).catch(() => {});
+      });
     } catch (e) {}
     const paq = recopilarAnomaliasInstantaneas();
     actualizarAvisoProactivoCreador(paq);
@@ -1472,11 +1688,11 @@
     const lista = sensoresPlantaNube || [];
     if (lista.length === 0) return alert("✅ No hay reportes activos de sensores en toda la planta.");
     const texto = [
-      `=== REPORTE DE SENSORES DE TODA LA PLANTA (SySO ${window.SYSO_APP_VERSION || "V6.71"}) ===`,
+      `=== REPORTE DE SENSORES DE TODA LA PLANTA (SySO ${window.SYSO_APP_VERSION || "V6.73"}) ===`,
       `Total incidentes activos: ${lista.length}`,
       ``
     ].concat(lista.map((e, i) =>
-      `${i + 1}. [${e.tipo} | ${e.modulo}] Usuario: ${e.usuario} (${e.dispositivo}) | Veces: ${e.veces || 1}x | Fecha: ${e.fecha}\n   Detalle: ${e.detalle}`
+      `${i + 1}. [${e.tipo} | ${e.modulo}] Usuario: ${e.usuario} (${e.dispositivo}) | Veces: ${e.veces || 1}x | Fecha: ${e.fecha}\n   Detalle: ${e.detalle}${e.solucion ? `\n   Solución IA: ${e.solucion}` : ""}`
     )).join("\n");
     if (navigator.clipboard) {
       navigator.clipboard.writeText(texto)
@@ -1599,7 +1815,7 @@
     const firma = anomalias.map((a) => `${a.tipo}:${a.detalle}`).sort().join("|");
 
     return {
-      version: (window.SYSO_APP_VERSION || "V6.71"),
+      version: (window.SYSO_APP_VERSION || "V6.73"),
       mesAnalizado: mesActual,
       firmaAnomalias: firma,
       anomaliasLocales: anomalias,
@@ -1805,23 +2021,35 @@
     // 0. Sensores globales de toda la planta (Márgenes, Trabas, Errores JS y Salidas inesperadas de TODOS los usuarios)
     if (det.sensoresPlanta && det.sensoresPlanta.length > 0) {
       const iconMap = {
+        OJO_VISUAL: { ico: "👁️", nom: "Ojo Visual IA", col: "#be185d" },
         MARGEN_UX: { ico: "📐", nom: "Margen/Corte", col: "#7c3aed" },
+        DISENO_UX: { ico: "🎨", nom: "Diseño/Alineación", col: "#db2777" },
+        FRUSTRACION_UX: { ico: "😤", nom: "Clics Repetidos", col: "#ea580c" },
         TRABA_UI: { ico: "🐢", nom: "Traba/Lentitud", col: "#d97706" },
         ERROR_JS: { ico: "💥", nom: "Error Técnico", col: "#dc2626" },
         SALIDA_INESPERADA: { ico: "🚪", nom: "Salida sin guardar", col: "#0284c7" }
       };
       const filasSens = det.sensoresPlanta.map((ev) => {
         const m = iconMap[ev.tipo] || { ico: "📡", nom: ev.tipo || "Sensor", col: "#4f46e5" };
+        const lineaSol = ev.solucion
+          ? `<br><span style="color:var(--primary);font-size:11px;">🛠️ ${escHtml(ev.solucion)}</span>`
+          : "";
+        const btnCap = ev.fotoId
+          ? `<button type="button" class="btn-small btn-info" style="padding:3px 8px;font-size:10.5px;" onclick="verCapturaOjoVisualSensorIA('${escHtml(ev.fotoId)}','${escHtml(ev.usuario || "")}','${escHtml(ev.modulo || "")}')">👁️ Ver Captura</button>`
+          : "";
         return `
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed var(--border);">
             <div style="flex:1;min-width:190px;font-size:11.5px;line-height:1.35;">
               <span style="background:${m.col};color:#fff;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:bold;">${m.ico} ${m.nom}</span>
               <b> ${escHtml(ev.usuario)}</b> <small class="text-muted">(${escHtml(ev.dispositivo || ev.pantalla || "")})</small>
               ${ev.veces > 1 ? `<span style="background:#fee2e2;color:#b91c1c;padding:1px 5px;border-radius:5px;font-size:10px;font-weight:bold;">${ev.veces}x</span>` : ""}
-              <br><b>[${escHtml(ev.modulo)}]</b> ${escHtml(ev.detalle)}
+              <br><b>[${escHtml(ev.modulo)}]</b> ${escHtml(ev.detalle)}${lineaSol}
               <br><small class="text-muted">🕒 ${escHtml(ev.fecha || "")}</small>
             </div>
-            <button type="button" class="btn-small btn-success" style="padding:3px 8px;font-size:10.5px;" onclick="resolverEventoSensorIA('${escHtml(ev.id)}')">✅ Resuelto</button>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
+              ${btnCap}
+              <button type="button" class="btn-small btn-success" style="padding:3px 8px;font-size:10.5px;" onclick="resolverEventoSensorIA('${escHtml(ev.id)}')">✅ Resuelto</button>
+            </div>
           </div>`;
       }).join("");
 
@@ -2051,7 +2279,7 @@
 
     const apiKey = obtenerLlaveGeminiSeguraV670();
     if (!apiKey) {
-      ultimoInformeTexto = `INFORME IA LOCAL SYSO ${window.SYSO_APP_VERSION || "V6.71"} (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
+      ultimoInformeTexto = `INFORME IA LOCAL SYSO ${window.SYSO_APP_VERSION || "V6.73"} (${paquete.mesAnalizado})\nAnomalías:\n${paquete.anomaliasLocales.map(a => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Ninguna"}`;
       renderResultadoPanelUnificado(paquete, null, "", "", silencioso);
       if (btn && !silencioso) { btn.disabled = false; btn.innerText = "🧠 Analizar Todo con IA"; }
       auditoriaEnCurso = false;
@@ -2133,7 +2361,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
       : (textoIA || "Sin hallazgos adicionales.");
 
     ultimoInformeTexto = [
-      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO ${window.SYSO_APP_VERSION || "V6.71"}) ===`,
+      `=== REPORTE CEREBRO IA UNIFICADO (GESTIÓN SySO ${window.SYSO_APP_VERSION || "V6.73"}) ===`,
       `Fecha: ${new Date().toLocaleString()} | Modelo: ${modeloUsado || "Local"}`,
       `Planta: ${paquete.inventario.totalEquiposFisicos} equipos | Fallas activas: ${paquete.inventario.fallasActivas} | Venc./Agot.: ${paquete.inventario.vencidosOAgotados}`,
       `Rendimiento: Arranque ${paquete.rendimiento.arranqueMs || 0} ms | Equipos ${paquete.rendimiento.ultimoRenderEquiposMs || 0} ms | Clic ${paquete.rendimiento.ultimoClicMs || 0} ms`,
@@ -2174,7 +2402,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
     const texto = ultimoInformeTexto || localStorage.getItem(LAST_REPORT_KEY) || "";
     if (!texto) {
       const paq = recopilarAnomaliasInstantaneas();
-      const base = `=== REPORTE RÁPIDO SYSO ${window.SYSO_APP_VERSION || "V6.71"} ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
+      const base = `=== REPORTE RÁPIDO SYSO ${window.SYSO_APP_VERSION || "V6.73"} ===\nEquipos: ${paq.inventario.totalEquiposFisicos} | Anomalías: ${paq.anomaliasLocales.length}\n` +
         (paq.anomaliasLocales.map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "Sin anomalías.");
       if (navigator.clipboard) navigator.clipboard.writeText(base).then(() => mostrarToastGuardado && mostrarToastGuardado("📋 Reporte rápido copiado"));
       else prompt("Copia el reporte:", base);
@@ -2234,6 +2462,360 @@ ${JSON.stringify(paqueteParaGemini)}`;
       : '<span class="text-muted" style="font-size:11.5px;">Aún sin aprendizajes guardados. Ejecuta "🧠 Analizar Todo con IA" para iniciar la memoria evolutiva.</span>';
   }
 
+  // =========================================================================
+  // 4C. CORRECCIÓN RESPONSIVE CONTACTOS DE EMERGENCIA (PC + CELULAR SIMÉTRICO)
+  // =========================================================================
+  function instalarRenderContactosSimetricoV672() {
+    window.renderContactosSoloLecturaAjustes = function () {
+      try { if (typeof asegurarEstructuraEmergencias === "function") asegurarEstructuraEmergencias(); } catch (e) {}
+      const box = document.getElementById("boxContactosLecturaAjustes");
+      if (!box || typeof config === "undefined" || !config) return;
+
+      const limpiarTel = (t) => typeof limpiarTelefonoParaLlamada === "function"
+        ? limpiarTelefonoParaLlamada(t)
+        : String(t || "").replace(/[^0-9+]/g, "");
+
+      const btnsEm = (config.contactosEmergencia || []).map((c) => `
+        <div style="padding:8px 0; border-bottom:1px solid var(--border); display:grid; grid-template-columns:minmax(0, 1fr) 168px; align-items:center; gap:8px;">
+          <span style="min-width:0; line-height:1.28; word-break:break-word; font-size:12.5px;"><b>${c.categoria === "INCENDIO" ? "🔥" : "🚑"} ${escHtml(c.nombre)}</b></span>
+          <a href="tel:${escHtml(limpiarTel(c.telefono))}" class="btn-small btn-primary" style="text-decoration:none; width:100%; justify-content:center; padding:8px 8px; font-size:12px; white-space:nowrap !important; font-variant-numeric:tabular-nums;">📞 Llamar (${escHtml(c.telefono)})</a>
+        </div>`
+      ).join("");
+
+      const puedeEditarCom = typeof esUsuarioComunicacionOAdmin === "function" && usuarioActivo()
+        ? esUsuarioComunicacionOAdmin(usuarioActivo())
+        : esAdminSeguro();
+
+      const notaEdicion = puedeEditarCom
+        ? `<button type="button" class="btn btn-info" style="margin-top:10px; margin-bottom:0; padding:10px; font-size:12.5px;" onclick="nav('control', document.getElementById('tabBtnControl')); cambiarFiltroHiloRecorrido('GRP', obtenerNombreGrupoComunicacionOficial());">✏️ Ir a Control de Comunicación para Editar Contactos y Nómina</button>`
+        : `<p class="text-muted" style="font-size:11.5px; margin-top:8px;">La actualización mensual de teléfonos e importación de nómina se realiza desde el grupo <b>Comunicación</b> en la pestaña Control.</p>`;
+
+      box.innerHTML = `
+        ${btnsEm}
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; align-items:stretch;">
+          <button type="button" class="btn btn-success" style="margin:0; padding:9px 8px; font-size:12px; display:flex; align-items:center; justify-content:center;" onclick="descargarExcelEmpleadosActivos()">📥 Excel Empleados Activos</button>
+          <button type="button" class="btn btn-primary" style="margin:0; padding:9px 8px; font-size:12px; display:flex; align-items:center; justify-content:center;" onclick="imprimirListaEvacuacionBomberos()">🚒 Planilla Evacuación Bomberos</button>
+        </div>
+        ${notaEdicion}
+      `;
+    };
+  }
+
+  // =========================================================================
+  // 4D. OJO VISUAL AUTÓNOMO SILENCIOSO CON GEMINI VISION (TODOS LOS USUARIOS)
+  // =========================================================================
+  function ojoVisualPlantaHabilitado() {
+    if (typeof config !== "undefined" && config && config.iaConfig && config.iaConfig.ojoVisualPlantaActivo === false) {
+      return false;
+    }
+    return true;
+  }
+
+  window.toggleOjoVisualPlantaIA = async function (activo) {
+    if (!esCreadorSeguro() || typeof config === "undefined" || !config) return;
+    if (!config.iaConfig) config.iaConfig = {};
+    config.iaConfig.ojoVisualPlantaActivo = !!activo;
+    if (typeof guardarLocalSeguro === "function") guardarLocalSeguro(CFG_KEY, JSON.stringify(config));
+    if (typeof parchearSubnodoConfigNube === "function") {
+      await parchearSubnodoConfigNube("iaConfig", { ojoVisualPlantaActivo: !!activo });
+    }
+    if (typeof mostrarToastGuardado === "function") {
+      mostrarToastGuardado(activo ? "👁️ Ojo Visual silencioso activado en toda la planta" : "⏸️ Ojo Visual silencioso pausado");
+    }
+  };
+
+  window.verCapturaOjoVisualSensorIA = async function (fotoId, usuarioNom = "", moduloNom = "") {
+    if (!fotoId) return;
+    const modal = document.getElementById("modalFotoRef");
+    const imgEl = document.getElementById("imgModalFotoRef") || (modal ? modal.querySelector("img") : null);
+    const titEl = document.getElementById("tituloModalFotoRef");
+    if (!modal || !imgEl) return;
+
+    if (titEl) titEl.innerText = `👁️ Captura Automática (${usuarioNom || "Usuario"} • ${moduloNom || "App"})`;
+    imgEl.src = "";
+    modal.classList.remove("hidden");
+
+    try {
+      const res = await fetch(`${FB_URL}/syso_photos/${encodeURIComponent(fotoId)}.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (data && data.img) {
+        imgEl.src = data.img;
+      } else {
+        modal.classList.add("hidden");
+        alert("⚠️ La captura automática ya no está disponible en la nube.");
+      }
+    } catch (e) {
+      modal.classList.add("hidden");
+      alert("❌ No se pudo cargar la captura automática.");
+    }
+  };
+
+  function cargarHtml2CanvasBajoDemanda() {
+    if (typeof window.html2canvas === "function") return Promise.resolve(window.html2canvas);
+    if (html2canvasPromise) return html2canvasPromise;
+    html2canvasPromise = new Promise((resolve) => {
+      const s = document.createElement("script");
+      s.src = HTML2CANVAS_CDN;
+      s.async = true;
+      s.onload = () => resolve(typeof window.html2canvas === "function" ? window.html2canvas : null);
+      s.onerror = () => resolve(null);
+      document.head.appendChild(s);
+    });
+    return html2canvasPromise;
+  }
+
+  function obtenerSubcontextoVisualActual() {
+    const vista = obtenerNombreVistaActiva();
+    const modalAbierto = document.querySelector(".modal-overlay:not(.hidden)");
+    if (modalAbierto && modalAbierto.id) return `modal_${modalAbierto.id}`;
+    const accAbierto = document.querySelector(".view.active .accordion.active .acc-title-text");
+    if (accAbierto) {
+      const txt = (accAbierto.textContent || "").replace(/[^a-zA-Z0-9áéíóúñÁÉÍÓÚÑ ]/g, "").trim().slice(0, 22);
+      if (txt) return `acc_${txt}`;
+    }
+    return vista;
+  }
+
+  function puedeEjecutarOjoVisualAhora(firmaPantalla, forzarPorAnomalia) {
+    if (ojoVisualEnCurso) return false;
+    if (!ojoVisualPlantaHabilitado()) return false;
+    if (!usuarioActivo()) return false;
+    if (document.visibilityState !== "visible") return false;
+
+    const vista = obtenerNombreVistaActiva();
+    if (!vista || vista === "login" || vista === "init") return false;
+
+    // Nunca interferir mientras el operario escribe, edita o escanea un QR
+    const tagAct = document.activeElement ? document.activeElement.tagName : "";
+    if (tagAct === "INPUT" || tagAct === "TEXTAREA" || tagAct === "SELECT") return false;
+    try { if (typeof camaraQRActiva !== "undefined" && camaraQRActiva) return false; } catch (e) {}
+    try { if (typeof edicionActivaLock !== "undefined" && edicionActivaLock) return false; } catch (e) {}
+
+    // No capturar si el panel privado Cerebro IA está abierto en la pantalla de Jack
+    const cardIA = document.getElementById("cardCreatorIA");
+    const accIA = cardIA ? cardIA.querySelector(".accordion.active") : null;
+    if (vista === "ajustes" && accIA) return false;
+
+    const apiKey = obtenerLlaveGeminiSeguraV670();
+    if (!apiKey) return false;
+
+    const ahora = Date.now();
+    // Enfriamiento mínimo entre capturas silenciosas en el mismo dispositivo: 3 minutos (45s si hubo anomalía geométrica)
+    const cooldownMs = forzarPorAnomalia ? 45000 : 180000;
+    if ((ahora - ultimoOjoVisualTS) < cooldownMs) return false;
+
+    // Límite diario seguro por dispositivo: máx. 4 auditorías visuales silenciosas por día (protege cuota y batería)
+    const hoyKey = new Date().toISOString().slice(0, 10);
+    try {
+      const daily = JSON.parse(localStorage.getItem(OJO_VIS_DAILY_KEY) || "{}");
+      if (daily.fecha === hoyKey && (daily.conteo || 0) >= 4) return false;
+    } catch (e) {}
+
+    // Evitar re-auditar exactamente la misma (versión + vista + subcontexto + resolución + tema) en 7 días
+    try {
+      const log = JSON.parse(localStorage.getItem(OJO_VIS_LOG_KEY) || "{}");
+      const prevTS = log[firmaPantalla] || 0;
+      if (prevTS && (ahora - prevTS) < (7 * 24 * 60 * 60 * 1000)) return false;
+    } catch (e) {}
+
+    return true;
+  }
+
+  function registrarOjoVisualEjecutado(firmaPantalla) {
+    const ahora = Date.now();
+    ultimoOjoVisualTS = ahora;
+    const hoyKey = new Date().toISOString().slice(0, 10);
+    try {
+      const daily = JSON.parse(localStorage.getItem(OJO_VIS_DAILY_KEY) || "{}");
+      const conteo = daily.fecha === hoyKey ? (daily.conteo || 0) + 1 : 1;
+      localStorage.setItem(OJO_VIS_DAILY_KEY, JSON.stringify({ fecha: hoyKey, conteo }));
+    } catch (e) {}
+    try {
+      const log = JSON.parse(localStorage.getItem(OJO_VIS_LOG_KEY) || "{}");
+      log[firmaPantalla] = ahora;
+      const keys = Object.keys(log);
+      if (keys.length > 35) {
+        keys.sort((a, b) => (log[a] || 0) - (log[b] || 0)).slice(0, keys.length - 35).forEach((k) => delete log[k]);
+      }
+      localStorage.setItem(OJO_VIS_LOG_KEY, JSON.stringify(log));
+    } catch (e) {}
+  }
+
+  let ojoVisualIdleTimer = null;
+  function programarOjoVisualAutonomoSilencioso(vistaNombre, pistasGeometricas = []) {
+    clearTimeout(ojoVisualIdleTimer);
+    if (!ojoVisualPlantaHabilitado() || !usuarioActivo()) return;
+
+    const ver = window.SYSO_APP_VERSION || "V6.73";
+    const sub = obtenerSubcontextoVisualActual();
+    const tema = document.body.classList.contains("dark-mode") ? "dark" : "light";
+    const pantalla = `${window.innerWidth}x${window.innerHeight}`;
+    const firmaPantalla = `${ver}|${vistaNombre || obtenerNombreVistaActiva()}|${sub}|${pantalla}|${tema}`;
+    const forzar = Array.isArray(pistasGeometricas) && pistasGeometricas.length > 0;
+
+    if (!puedeEjecutarOjoVisualAhora(firmaPantalla, forzar)) return;
+
+    ojoVisualIdleTimer = setTimeout(() => {
+      const lanzar = () => ejecutarOjoVisualAutonomoSilencioso(vistaNombre || obtenerNombreVistaActiva(), firmaPantalla, pistasGeometricas);
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(lanzar, { timeout: 3500 });
+      } else {
+        lanzar();
+      }
+    }, 2600);
+  }
+
+  async function ejecutarOjoVisualAutonomoSilencioso(vistaNombre, firmaPantalla, pistasGeometricas = []) {
+    const forzar = Array.isArray(pistasGeometricas) && pistasGeometricas.length > 0;
+    if (!puedeEjecutarOjoVisualAhora(firmaPantalla, forzar)) return;
+
+    ojoVisualEnCurso = true;
+    try {
+      const h2c = await cargarHtml2CanvasBajoDemanda();
+      if (!h2c) return;
+
+      // Re-verificar que el usuario no empezó a escribir ni abrió la cámara mientras cargaba la librería
+      if (!puedeEjecutarOjoVisualAhora(firmaPantalla, forzar)) return;
+
+      const canvasCap = await h2c(document.body, {
+        logging: false,
+        useCORS: true,
+        allowTaint: false,
+        scale: 0.72,
+        x: 0,
+        y: window.scrollY || 0,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        windowWidth: window.innerWidth,
+        windowHeight: window.innerHeight,
+        ignoreElements: (el) => {
+          if (!el || !el.id) return false;
+          return el.id === "cardCreatorIA" || el.id === "bannerAlertaIAAutonoma" || el.id === "toastFeedback";
+        },
+        onclone: (docClon) => {
+          // Blindaje de privacidad: enmascarar cualquier PIN o clave API antes de renderizar
+          docClon.querySelectorAll('input[type="password"], #inputGeminiApiKey, #loginPin, #nuevoUsuPin').forEach((inp) => {
+            inp.value = "••••";
+          });
+        }
+      });
+
+      const dataUrl = canvasCap.toDataURL("image/jpeg", 0.58);
+      if (!dataUrl || dataUrl.length < 2000) return;
+      const b64Clean = dataUrl.split(",")[1];
+
+      // Marcar como auditada antes de consultar para no reintentar en bucle si hay mala señal
+      registrarOjoVisualEjecutado(firmaPantalla);
+
+      const apiKey = obtenerLlaveGeminiSeguraV670();
+      if (!apiKey) return;
+
+      const disp = obtenerInfoDispositivoSensor();
+      const tema = document.body.classList.contains("dark-mode") ? "Modo Noche" : "Modo Día";
+      const subctx = obtenerSubcontextoVisualActual();
+      const pistasTxt = pistasGeometricas.length > 0 ? pistasGeometricas.join(" ; ") : "Ninguna detectada por geometría";
+
+      const promptSilencioso = `Eres el Ojo Visual IA autónomo de la app industrial "Gestión SySO" (${window.SYSO_APP_VERSION || "V6.73"}).
+Observa esta captura tomada silenciosamente en un dispositivo real:
+- Vista: ${vistaNombre} (${subctx})
+- Dispositivo y pantalla: ${disp.etiqueta} | ${tema}
+- Pistas del escáner geométrico: ${pistasTxt}
+
+Evalúa como un diseñador UI/UX experto si hay problemas REALES que afecten la estética, lectura o practicidad:
+- Botones desparejos en tamaño o altura, o algún botón que bajó a otro renglón rompiendo la fila.
+- Textos cortados, superpuestos, muy apretados o con bajo contraste (difíciles de leer en ${tema}).
+- Desorden visual, espacios mal aprovechados o fricciones evidentes de uso.
+NO inventes problemas menores si la pantalla se ve limpia, ordenada y bien alineada.
+
+Devuelve ÚNICAMENTE un JSON válido (sin texto fuera del JSON):
+{
+  "hayProblemas": true | false,
+  "hallazgos": [
+    {
+      "categoria": "DISENO | ALINEACION | CONTRASTE | PRACTICIDAD | ANOMALIA",
+      "gravedad": "ALTA | MEDIA",
+      "problema": "Descripción breve y exacta de lo que se ve mal (máx 140 caracteres).",
+      "solucion": "Ajuste concreto recomendado (máx 130 caracteres)."
+    }
+  ]
+}`;
+
+      const modActivo = (typeof config !== "undefined" && config.iaConfig && config.iaConfig.modeloActivo) || "";
+      const candidatos = [modActivo, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+        .filter((m, idx, arr) => m && arr.indexOf(m) === idx && !/tts|audio/i.test(m));
+
+      let textoResp = "";
+      for (let i = 0; i < candidatos.length; i++) {
+        const mod = candidatos[i];
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mod)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: promptSilencioso },
+                  { inlineData: { mimeType: "image/jpeg", data: b64Clean } }
+                ]
+              }],
+              generationConfig: { temperature: 0.15, maxOutputTokens: 550 }
+            })
+          });
+          if (!res.ok) continue;
+          const data = await res.json();
+          const txt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
+            ? data.candidates[0].content.parts.map((p) => p.text || "").join("\n").trim()
+            : "";
+          if (txt) {
+            textoResp = txt;
+            break;
+          }
+        } catch (err) {}
+      }
+
+      const parsed = extraerJsonSeguro(textoResp);
+      if (!parsed || !parsed.hayProblemas || !Array.isArray(parsed.hallazgos) || parsed.hallazgos.length === 0) {
+        return;
+      }
+
+      // Guardar la captura liviana en /syso_photos/OJO_... (nodo ya autorizado) para que Jack pueda verla
+      const fotoId = "OJO_" + hashCortoSensor(firmaPantalla);
+      try {
+        await fetch(`${FB_URL}/syso_photos/${encodeURIComponent(fotoId)}.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ img: dataUrl, ts: Date.now() })
+        });
+      } catch (e) {}
+
+      // Enviar hasta los 2 hallazgos más importantes a Sensores de Toda la Planta
+      parsed.hallazgos.slice(0, 2).forEach((h, idxH) => {
+        const prob = String(h.problema || "").trim();
+        if (!prob) return;
+        const cat = String(h.categoria || "DISENO").toUpperCase();
+        const sol = String(h.solucion || "").trim().slice(0, 150);
+        enviarEventoSensorANube(
+          "OJO_VISUAL",
+          `${vistaNombre} (${tema})`,
+          `[${cat}] ${prob}`,
+          `ojo_${firmaPantalla}_${idxH}`,
+          false,
+          { fotoId, solucion: sol, gravedad: h.gravedad || "MEDIA" }
+        );
+      });
+
+      if (esCreadorSeguro()) {
+        const paq = recopilarAnomaliasInstantaneas();
+        actualizarAvisoProactivoCreador(paq);
+      }
+    } catch (e) {
+      // Silencioso: nunca interrumpir ni mostrar alertas al operario
+    } finally {
+      ojoVisualEnCurso = false;
+    }
+  }
+
   function unificarPanelCerebroIA() {
     if (!esCreadorSeguro()) return;
     const cardIA = document.getElementById("cardCreatorIA");
@@ -2258,28 +2840,35 @@ ${JSON.stringify(paqueteParaGemini)}`;
     if (boxVel) {
       const bTit = boxVel.querySelector("b");
       if (bTit && bTit.textContent.includes("Monitor de Velocidad")) {
-        bTit.textContent = `⚡ Monitor de Velocidad y Tiempos (${window.SYSO_APP_VERSION || "V6.71"})`;
+        bTit.textContent = `⚡ Monitor de Velocidad y Tiempos (${window.SYSO_APP_VERSION || "V6.73"})`;
       }
     }
 
     if (!document.getElementById("panelCerebroIAUnificadoV670") && tarjetaSimuladorVieja && tarjetaSimuladorVieja.parentElement) {
       const autoOn = pilotoAutomaticoActivo();
+      const ojoOn = ojoVisualPlantaHabilitado();
       const div = document.createElement("div");
       div.id = "panelCerebroIAUnificadoV670";
       div.className = "chart-card";
       div.style.cssText = "border:2px solid #6366f1;";
       div.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-          <b style="color:#6366f1;font-size:13px;">🧠 Centro IA Unificado (Auditoría, Accesos Directos y Delegación)</b>
-          <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;margin:0;cursor:pointer;color:var(--text);">
-            <input type="checkbox" id="chkPilotoAutoIA" ${autoOn ? "checked" : ""} onchange="togglePilotoAutomaticoIA(this.checked)" style="width:auto;transform:scale(1.15);">
-            <span>🤖 Piloto Automático</span>
-          </label>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+          <b style="color:#6366f1;font-size:13px;">🧠 Centro IA Unificado (Vigilancia, Ojo Visual y Delegación)</b>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;margin:0;cursor:pointer;color:var(--text);">
+              <input type="checkbox" id="chkPilotoAutoIA" ${autoOn ? "checked" : ""} onchange="togglePilotoAutomaticoIA(this.checked)" style="width:auto;transform:scale(1.1);">
+              <span>🤖 Piloto Auto</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;margin:0;cursor:pointer;color:var(--text);" title="Captura y audita visualmente pantallas en silencio en todos los dispositivos de la planta">
+              <input type="checkbox" id="chkOjoVisualPlantaIA" ${ojoOn ? "checked" : ""} onchange="toggleOjoVisualPlantaIA(this.checked)" style="width:auto;transform:scale(1.1);">
+              <span>👁️ Ojo Visual en Planta</span>
+            </label>
+          </div>
         </div>
-        <p class="text-muted" style="font-size:11.5px;margin-bottom:8px;">Detecta los códigos exactos con anomalías, te lleva en 1 clic a corregirlos o te arma el mensaje listo para pasar al encargado por WhatsApp o Aviso Push.</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <button type="button" id="btnAnalizarTodoIAV670" class="btn-small" style="background:#6366f1;flex:1.6;min-width:165px;padding:9px 12px;font-size:12.5px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
-          <button type="button" class="btn-small btn-info" style="flex:1;min-width:140px;padding:9px 10px;font-size:12px;" onclick="copiarReporteIAUnificado()">📋 Copiar para Gemini</button>
+        <p class="text-muted" style="font-size:11.5px;margin-bottom:8px;">Observa en silencio el diseño, contraste, trabas, clics repetidos y datos en los celulares de toda la planta, sin que nadie tenga que subir capturas.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+          <button type="button" id="btnAnalizarTodoIAV670" class="btn-small" style="background:#6366f1;padding:9px 10px;font-size:12px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar Todo con IA</button>
+          <button type="button" class="btn-small btn-info" style="padding:9px 10px;font-size:12px;" onclick="copiarReporteIAUnificado()">📋 Copiar para Gemini</button>
         </div>
         <div id="resultadoCerebroIAUnificado" class="hidden"></div>
       `;
@@ -2322,7 +2911,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
   // 5. INICIALIZACIÓN V6.70
   // =========================================================================
   function fijarVersionV670() {
-    const ver = window.SYSO_APP_VERSION || "V6.71";
+    const ver = window.SYSO_APP_VERSION || "V6.73";
     document.title = `Gestión SySO ${ver} - Industrial Cloud IA`;
     const badge = document.querySelector(".version-badge");
     if (badge) badge.innerText = ver;
@@ -2351,6 +2940,7 @@ ${JSON.stringify(paqueteParaGemini)}`;
   }
 
   function iniciarModuloV670() {
+    instalarRenderContactosSimetricoV672();
     instalarEscudoArrastreModalesGlobal();
     instalarSensoresGlobalesPlanta();
     asegurarModalesEditarHistorial();
@@ -2423,6 +3013,9 @@ ${JSON.stringify(paqueteParaGemini)}`;
       unificarPanelCerebroIA();
       if (document.getElementById("view-historial") && document.getElementById("view-historial").classList.contains("active")) {
         renderHistorialAgrupadoV670();
+      }
+      if (typeof window.renderContactosSoloLecturaAjustes === "function") {
+        window.renderContactosSoloLecturaAjustes();
       }
       ejecutarSensorMargenesTodos(obtenerNombreVistaActiva());
       if (esCreadorSeguro()) {
