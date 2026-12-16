@@ -1,12 +1,12 @@
 // =========================================================================
-// MÓDULO UI PRO (V6.77): PALETA INDUSTRIAL SOBRIA + CÁMARA QR ARRIBA SIN CORTE
+// MÓDULO UI PRO (V6.78): PALETA INDUSTRIAL SOBRIA + CÁMARA QR ARRIBA SIN CORTE
 // =========================================================================
 (function () {
   function inyectarEstilosProfesionalesV677() {
-    let tag = document.getElementById("sysoThemeProV677");
+    let tag = document.getElementById("sysoThemeProV678");
     if (!tag) {
       tag = document.createElement("style");
-      tag.id = "sysoThemeProV677";
+      tag.id = "sysoThemeProV678";
       document.head.appendChild(tag);
     }
 
@@ -183,6 +183,22 @@
       body.dark-mode .btn-outline {
         border-color: #3b5274 !important;
         color: #e2e8f0 !important;
+      }
+      /* Fix contraste > 10:1 para botones QR dentro de barras azul oscuro de Equipos */
+      .accordion-header .btn-outline,
+      .sub-grupo-header .btn-outline,
+      body.dark-mode .accordion-header .btn-outline,
+      body.dark-mode .sub-grupo-header .btn-outline {
+        background: rgba(255, 255, 255, 0.16) !important;
+        color: #ffffff !important;
+        border: 1.5px solid rgba(255, 255, 255, 0.72) !important;
+      }
+      .accordion-header .btn-warning,
+      .sub-grupo-header .btn-warning,
+      body.dark-mode .accordion-header .btn-warning,
+      body.dark-mode .sub-grupo-header .btn-warning {
+        background: #fbbf24 !important;
+        color: #0f172a !important;
       }
 
       /* Tarjetas más limpias */

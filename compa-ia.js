@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO COMPA IA (V6.77): INTERFAZ MÓVIL LIMPIA + AUTO-ADAPTACIÓN + MENTOR +
+// MÓDULO COMPA IA (V6.78): 3 PESTAÑAS CLARAS (PLANTA / APP / CHAT IA) + FIXES +
 // MENTOR IA PARA NUEVOS USUARIOS + SISTEMA NERVIOSO UX (5 SENTIDOS)
 // =========================================================================
 (function () {
@@ -11,7 +11,7 @@
 
   let chatHistorial = [];
   let chatEnCurso = false;
-  let tabPanelActual = localStorage.getItem(TAB_ACTIVA_KEY) || "COMPA";
+  let tabPanelActual = (["PLANTA", "APP", "CHAT"].includes(localStorage.getItem(TAB_ACTIVA_KEY)) ? localStorage.getItem(TAB_ACTIVA_KEY) : "PLANTA");
   let ultimaOrdenMejoraTexto = "";
   let compaAccionesMap = {};
   let nerviosoInstalado = false;
@@ -514,7 +514,8 @@
         renderTarjetaMentorNuevoUsuario();
       }
 
-      if (t.toques >= 26 || t.scrollPx >= 3600) {
+      const esComVerif = String(t.id || "").includes("COM-VERIF") || (typeof esEquipoVirtualComunicacion === "function" && esEquipoVirtualComunicacion(t.id));
+      if (!esComVerif && (t.toques >= 26 || t.scrollPx >= 3600)) {
         emitirSensor(
           "USABILIDAD_UX",
           t.tipo === "control" ? "control" : "historial",
@@ -826,7 +827,7 @@
     return {
       identidad: {
         nombre: "Compa IA de Gestión SySO",
-        version: window.SYSO_APP_VERSION || "V6.77",
+        version: window.SYSO_APP_VERSION || "V6.78",
         build: window.SYSO_APP_BUILD || "675",
         modoAdaptacion: "100% Automático por dispositivo (sin botones manuales ni conflictos) + Mentor IA graduable para usuarios nuevos",
         dispositivoActual: `${window.innerWidth}x${window.innerHeight}px | ${document.body.classList.contains("dark-mode") ? "Modo Noche" : "Modo Día"}`
@@ -891,7 +892,8 @@
   }
 
   window.sysoCambiarTabCentroIA = function (tab) {
-    tabPanelActual = tab || "COMPA";
+    const mapLegacy = { COMPA: "CHAT", AUDITORIA: "PLANTA", ADAPTACIONES: "CHAT" };
+    tabPanelActual = mapLegacy[tab] || (["PLANTA", "APP", "CHAT"].includes(tab) ? tab : "PLANTA");
     try { localStorage.setItem(TAB_ACTIVA_KEY, tabPanelActual); } catch (e) {}
 
     const wrap = document.getElementById("sysoCompaTabsBar");
@@ -904,16 +906,18 @@
       });
     }
 
-    const secCompa = document.getElementById("sysoTabBodyCompa");
-    const secAudit = document.getElementById("sysoTabBodyAuditoria");
-    const secAdapt = document.getElementById("sysoTabBodyAdaptaciones");
+    const secPlanta = document.getElementById("sysoTabBodyPlanta");
+    const secApp = document.getElementById("sysoTabBodyApp");
+    const secChat = document.getElementById("sysoTabBodyChat");
 
-    if (secCompa) secCompa.classList.toggle("hidden", tabPanelActual !== "COMPA");
-    if (secAudit) secAudit.classList.toggle("hidden", tabPanelActual !== "AUDITORIA");
-    if (secAdapt) secAdapt.classList.toggle("hidden", tabPanelActual !== "ADAPTACIONES");
+    if (secPlanta) secPlanta.classList.toggle("hidden", tabPanelActual !== "PLANTA");
+    if (secApp) secApp.classList.toggle("hidden", tabPanelActual !== "APP");
+    if (secChat) secChat.classList.toggle("hidden", tabPanelActual !== "CHAT");
 
-    if (tabPanelActual === "COMPA") renderChatCompaIA();
-    if (tabPanelActual === "ADAPTACIONES") renderPestanaAutoAjusteYMentor();
+    if (tabPanelActual === "CHAT") {
+      renderChatCompaIA();
+      renderPestanaAutoAjusteYMentor();
+    }
   };
 
   function renderChatCompaIA() {
@@ -1012,7 +1016,7 @@
       return;
     }
     if (ac.tipo === "ORDEN_MEJORA") {
-      const txt = `=== ORDEN DE MEJORA TÉCNICA PROPUESTA POR COMPA IA (${window.SYSO_APP_VERSION || "V6.77"}) ===\nFecha: ${new Date().toLocaleString()}\n\n${ac.valor || ultimaOrdenMejoraTexto || ""}`;
+      const txt = `=== ORDEN DE MEJORA TÉCNICA PROPUESTA POR COMPA IA (${window.SYSO_APP_VERSION || "V6.78"}) ===\nFecha: ${new Date().toLocaleString()}\n\n${ac.valor || ultimaOrdenMejoraTexto || ""}`;
       if (navigator.clipboard) {
         navigator.clipboard.writeText(txt)
           .then(() => typeof mostrarToastGuardado === "function" && mostrarToastGuardado("📋 Orden de mejora copiada — lista para pegar en Gemini"))
@@ -1110,170 +1114,122 @@ ${JSON.stringify(autoConciencia)}`;
   }
 
   window.sysoEnviarPreguntaCompaIA = async function (textoForzado = "") {
-    if (chatEnCurso) return;
+    if (chatEnCurso) {
+      if (typeof mostrarToastGuardado === "function") mostrarToastGuardado("⏳ Compa IA está respondiendo, aguarda un instante...");
+      return;
+    }
     const inp = document.getElementById("sysoCompaChatInput");
     const btn = document.getElementById("sysoCompaChatSendBtn");
+    const quickBtns = document.querySelectorAll("#sysoCompaQuickPrompts button");
     const pregunta = String(textoForzado || (inp ? inp.value : "")).trim();
     if (!pregunta) return;
 
-    cargarMemoriaChat();
-    chatHistorial.push({ rol: "user", texto: pregunta, ts: Date.now() });
-    guardarMemoriaChat();
-    if (inp && !textoForzado) inp.value = "";
-    renderChatCompaIA();
-
     chatEnCurso = true;
     if (btn) { btn.disabled = true; btn.innerText = "⏳"; }
-    const box = document.getElementById("sysoCompaChatMessages");
-    const typingEl = document.createElement("div");
-    typingEl.id = "sysoCompaTyping";
-    typingEl.style.cssText = "font-size:11.5px;color:#6366f1;font-weight:bold;padding:6px 4px;";
-    typingEl.textContent = "🧠 Compa IA revisando planta, usuarios nuevos y sensores...";
-    if (box) { box.appendChild(typingEl); box.scrollTop = box.scrollHeight; }
+    quickBtns.forEach((b) => { b.disabled = true; b.style.opacity = "0.55"; });
 
-    const res = await consultarGeminiCompaIA(pregunta, false);
-    if (typingEl && typingEl.parentElement) typingEl.remove();
+    try {
+      cargarMemoriaChat();
+      chatHistorial.push({ rol: "user", texto: pregunta, ts: Date.now() });
+      guardarMemoriaChat();
+      if (inp && !textoForzado) inp.value = "";
+      renderChatCompaIA();
 
-    if (res.error) {
-      chatHistorial.push({ rol: "ia", texto: `⚠️ ${res.error}`, acciones: [], ts: Date.now() });
-    } else {
-      const ordenAct = (res.acciones || []).find((a) => a.tipo === "ORDEN_MEJORA");
-      if (ordenAct && ordenAct.valor) ultimaOrdenMejoraTexto = ordenAct.valor;
-      chatHistorial.push({ rol: "ia", texto: res.respuesta, acciones: res.acciones || [], modelo: res.modelo || "", ts: Date.now() });
+      const box = document.getElementById("sysoCompaChatMessages");
+      const typingEl = document.createElement("div");
+      typingEl.id = "sysoCompaTyping";
+      typingEl.style.cssText = "font-size:12px;color:var(--primary);font-weight:bold;padding:6px 4px;";
+      typingEl.textContent = "🧠 Compa IA pensando con datos en vivo...";
+      if (box) { box.appendChild(typingEl); box.scrollTop = box.scrollHeight; }
+
+      const res = await consultarGeminiCompaIA(pregunta, false);
+      if (typingEl && typingEl.parentElement) typingEl.remove();
+
+      if (res.error) {
+        chatHistorial.push({ rol: "ia", texto: `⚠️ ${res.error}`, acciones: [], ts: Date.now() });
+      } else {
+        const ordenAct = (res.acciones || []).find((a) => a.tipo === "ORDEN_MEJORA");
+        if (ordenAct && ordenAct.valor) ultimaOrdenMejoraTexto = ordenAct.valor;
+        chatHistorial.push({ rol: "ia", texto: res.respuesta, acciones: res.acciones || [], modelo: res.modelo || "", ts: Date.now() });
+      }
+      guardarMemoriaChat();
+      renderChatCompaIA();
+    } catch (err) {
+      chatHistorial.push({ rol: "ia", texto: "⚠️ Ocurrió un error al consultar Gemini. Intenta nuevamente.", acciones: [], ts: Date.now() });
+      renderChatCompaIA();
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerText = "Enviar"; }
+      quickBtns.forEach((b) => { b.disabled = false; b.style.opacity = "1"; });
+      chatEnCurso = false;
     }
-    guardarMemoriaChat();
-    renderChatCompaIA();
+  };
 
-    if (btn) { btn.disabled = false; btn.innerText = "Enviar"; }
-    chatEnCurso = false;
+  window.sysoActualizarContadoresTabsIA = function (cantPlanta, cantApp) {
+    const bPlanta = document.querySelector('#sysoCompaTabsBar button[data-iatab="PLANTA"]');
+    const bApp = document.querySelector('#sysoCompaTabsBar button[data-iatab="APP"]');
+    if (bPlanta) bPlanta.textContent = cantPlanta > 0 ? `🏭 Planta (${cantPlanta})` : "🏭 Planta";
+    if (bApp) bApp.textContent = cantApp > 0 ? `🛠️ App (${cantApp})` : "🛠️ App";
   };
 
   function actualizarResumenEjecutivoIA() {
-    const kpiBox = document.getElementById("sysoIaKpiResumen");
-    if (!kpiBox) return;
-    const paq = typeof window.sysoObtenerPaqueteIA === "function" ? window.sysoObtenerPaqueteIA() : { anomaliasLocales: [] };
-    const sens = typeof window.sysoObtenerSensoresPlanta === "function" ? window.sysoObtenerSensoresPlanta() : [];
-    const mapaAp = obtenerMapaAprendizajePlanta();
-    const totalAnom = (paq.anomaliasLocales || []).length;
-
-    kpiBox.innerHTML = `
-      <div class="syso-ia-kpi" onclick="sysoCambiarTabCentroIA('AUDITORIA')" style="cursor:pointer;">
-        <b style="color:${totalAnom > 0 ? "var(--danger)" : "var(--success)"};">${totalAnom}</b>
-        <span>Alertas</span>
-      </div>
-      <div class="syso-ia-kpi" onclick="sysoCambiarTabCentroIA('AUDITORIA')" style="cursor:pointer;">
-        <b style="color:${sens.length > 0 ? "var(--accent)" : "var(--text)"};">${sens.length}</b>
-        <span>Celulares</span>
-      </div>
-      <div class="syso-ia-kpi" onclick="sysoCambiarTabCentroIA('ADAPTACIONES')" style="cursor:pointer;">
-        <b>${mapaAp.nuevos.length}</b>
-        <span>Novatos</span>
-      </div>
-    `;
+    const paq = typeof window.sysoObtenerPaqueteIA === "function" ? window.sysoObtenerPaqueteIA() : { detallesAccionables: {} };
+    const det = paq.detallesAccionables || {};
+    const cantPlanta = (det.contradicciones ? det.contradicciones.length : 0) +
+      (det.fallasActivas ? det.fallasActivas.length : 0) +
+      (det.sinUbicacion ? det.sinUbicacion.length : 0) +
+      (det.vencidosOAgotados ? det.vencidosOAgotados.length : 0);
+    const cantApp = (typeof window.sysoObtenerSensoresPlanta === "function" ? window.sysoObtenerSensoresPlanta() : []).length;
+    window.sysoActualizarContadoresTabsIA(cantPlanta, cantApp);
   }
 
   function renderPestanaAutoAjusteYMentor() {
-    const body = document.getElementById("sysoTabBodyAdaptaciones");
+    const body = document.getElementById("sysoConfigYNovedadesSlot");
     if (!body) return;
     actualizarResumenEjecutivoIA();
 
-    const ux = window.sysoObtenerResumenNerviosoUX();
     const mapaAp = obtenerMapaAprendizajePlanta();
-    const decisiones = cargarBitacoraAutoDecisiones();
     const autoOn = localStorage.getItem("SySO_IA_AutoPilot_On") !== "false";
     const ojoOn = !(typeof config !== "undefined" && config && config.iaConfig && config.iaConfig.ojoVisualPlantaActivo === false);
-
-    let dynBox = document.getElementById("sysoEstadoDinamicoV677");
-    if (!dynBox) {
-      dynBox = document.createElement("div");
-      dynBox.id = "sysoEstadoDinamicoV677";
-      body.insertBefore(dynBox, body.firstChild);
-    }
 
     const listaNuevosHtml = mapaAp.nuevos.length > 0
       ? mapaAp.nuevos.slice(0, 12).map((u) => `
           <div class="syso-ia-row" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span>🌱 <b>${escHtml(u.nombre)}</b></span>
-            <span class="syso-pill-tag syso-pill-info">${u.controles}/5</span>
+            <span class="syso-pill-tag syso-pill-info">${u.controles}/5 controles</span>
           </div>`).join("")
-      : '<div style="font-size:13px;color:var(--success);font-weight:bold;padding:6px 0;">🏆 Todos los usuarios ya dominan la app.</div>';
+      : '<div style="font-size:13px;color:var(--success);font-weight:bold;padding:4px 0;">🏆 Todos los usuarios activos ya superaron la guía inicial.</div>';
 
-    const decHtml = decisiones.length > 0
-      ? decisiones.slice(0, 4).map((d) => `<div style="font-size:12px;padding:4px 0;border-bottom:1px dashed var(--border);"><b>${escHtml(d.hora)}:</b> ${escHtml(d.texto)}</div>`).join("")
-      : '<div class="text-muted" style="font-size:12px;">Sin ajustes extra necesarios en este dispositivo.</div>';
-
-    dynBox.innerHTML = `
-      <div class="syso-ia-block" style="margin-top:0;">
-        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">⚙️ Vigilancia Automática</div>
+    body.innerHTML = `
+      <div style="margin-bottom:8px;">
         <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:normal;color:var(--text);padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer;">
-          <span>🤖 Piloto Automático IA</span>
-          <input type="checkbox" ${autoOn ? "checked" : ""} onchange="if(typeof togglePilotoAutomaticoIA==='function') togglePilotoAutomaticoIA(this.checked)" style="width:auto;transform:scale(1.25);">
+          <span>🤖 Análisis automático en segundo plano</span>
+          <input type="checkbox" ${autoOn ? "checked" : ""} onchange="if(typeof togglePilotoAutomaticoIA==='function') togglePilotoAutomaticoIA(this.checked)" style="width:auto;transform:scale(1.2);">
         </label>
         <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:normal;color:var(--text);padding:6px 0;cursor:pointer;">
-          <span>👁️ Ojo Visual en Celulares</span>
-          <input type="checkbox" ${ojoOn ? "checked" : ""} onchange="if(typeof toggleOjoVisualPlantaIA==='function') toggleOjoVisualPlantaIA(this.checked)" style="width:auto;transform:scale(1.25);">
+          <span>👁️ Ojo Visual silencioso en celulares</span>
+          <input type="checkbox" ${ojoOn ? "checked" : ""} onchange="if(typeof toggleOjoVisualPlantaIA==='function') toggleOjoVisualPlantaIA(this.checked)" style="width:auto;transform:scale(1.2);">
         </label>
       </div>
-
-      <details class="syso-ia-block">
-        <summary>🎓 Usuarios Nuevos (${mapaAp.nuevos.length} en aprendizaje • ${mapaAp.autonomos.length} autónomos)</summary>
-        <div style="margin-top:6px;">${listaNuevosHtml}</div>
-      </details>
-
-      <details class="syso-ia-block">
-        <summary>🤖 Auto-Ajuste y Pulso UX (${ux.toquesMuertosLocal} toques fallidos)</summary>
-        <div style="margin-top:6px;font-size:12.5px;line-height:1.5;">
-          <div>• Confort Táctil: <b>${perfilAutoActual.confortTactilMovil ? "Activo" : "En espera"}</b></div>
-          <div>• Alto Contraste: <b>${perfilAutoActual.altoContrasteLegible ? "Activo" : "En espera"}</b></div>
-          <div>• Compactación: <b>${perfilAutoActual.compactarTarjetasLargas ? "Activa" : "En espera"}</b></div>
-          <div style="margin-top:6px;">${decHtml}</div>
-          <button type="button" class="btn-small btn-outline" style="width:100%;margin-top:8px;padding:8px;font-size:12px;" onclick="sysoForzarRecalibracionAutoIA()">🔄 Recalibrar ahora</button>
-        </div>
-      </details>
+      <div style="font-size:12px;font-weight:bold;color:var(--text);margin-bottom:4px;">🎓 Usuarios con Guía Mentor activa (${mapaAp.nuevos.length} nuevos • ${mapaAp.autonomos.length} autónomos):</div>
+      <div style="max-height:160px;overflow-y:auto;">${listaNuevosHtml}</div>
     `;
   }
 
   window.sysoGenerarOrdenMejoraGlobal = function () {
-    const con = construirAutoConcienciaCompaIA();
-    const sens = con.loQueSientoAhora.sensoresPlantaUsuarios || [];
-    const nuevos = (con.plantaEnVivo.aprendizajeUsuarios.nuevosSinGraduar || []).map((u) => `${u.nombre} (${u.controles}/5)`).join(", ") || "Ninguno";
-    const texto = [
-      `=== INFORME DE COMPA IA (${con.identidad.version}) ===`,
-      `Fecha: ${new Date().toLocaleString()} | Dispositivo: ${con.identidad.dispositivoActual}`,
-      `Auto-Ajuste local: Tactil=${perfilAutoActual.confortTactilMovil}, Contraste=${perfilAutoActual.altoContrasteLegible}, Compacto=${perfilAutoActual.compactarTarjetasLargas}`,
-      `Usuarios nuevos (0-4 controles): ${nuevos}`,
-      ``,
-      `SEÑALES EN PLANTA (${sens.length}):`,
-      sens.map((s, i) => `${i + 1}. [${s.tipo} | ${s.modulo}] ${s.usuario} (${s.dispositivo}) ${s.veces}x: ${s.detalle}${s.solucion ? ` -> ${s.solucion}` : ""}`).join("\n") || "- Sin incidencias.",
-      ``,
-      `ANOMALÍAS DE INVENTARIO/DATOS (${(con.loQueSientoAhora.anomaliasActivas || []).length}):`,
-      (con.loQueSientoAhora.anomaliasActivas || []).map((a) => `- [${a.modulo}] ${a.detalle}`).join("\n") || "- Ninguna."
-    ].join("\n");
-
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(texto)
-        .then(() => typeof mostrarToastGuardado === "function" && mostrarToastGuardado("📋 Informe copiado"))
-        .catch(() => prompt("Copia el informe:", texto));
-    } else {
-      prompt("Copia el informe:", texto);
-    }
+    if (typeof window.copiarReporteIAUnificado === "function") return window.copiarReporteIAUnificado();
   };
 
-  function moverHerramientasTecnicasAEstado(cardIA, bodyEstado) {
-    if (!cardIA || !bodyEstado || document.getElementById("sysoDetallesTecnicosEstado")) return;
+  function moverHerramientasTecnicasAChat(cardIA, detTechContainer) {
+    if (!cardIA || !detTechContainer || document.getElementById("sysoSlotTecnicosIA")) return;
     const accContent = cardIA.querySelector(".accordion-content");
     if (!accContent) return;
 
-    const detTech = document.createElement("details");
-    detTech.id = "sysoDetallesTecnicosEstado";
-    detTech.className = "syso-ia-block";
-    detTech.innerHTML = `<summary>🔧 Sistema, Llave API y Velocidad</summary><div id="sysoSlotTecnicosIA" style="margin-top:8px;"></div>`;
-    bodyEstado.appendChild(detTech);
+    const slot = document.createElement("div");
+    slot.id = "sysoSlotTecnicosIA";
+    slot.style.marginTop = "10px";
+    detTechContainer.appendChild(slot);
 
-    const slot = detTech.querySelector("#sysoSlotTecnicosIA");
     const panelUnif = document.getElementById("panelCerebroIAUnificadoV670");
-
-    // Mover todos los bloques técnicos sueltos (Llave Gemini, Monitor Velocidad, Telemetría QR, Memoria) dentro del plegable
     Array.from(accContent.children).forEach((child) => {
       if (child === panelUnif) return;
       if (child.classList && child.classList.contains("hidden")) return;
@@ -1292,65 +1248,82 @@ ${JSON.stringify(autoConciencia)}`;
 
     if (document.getElementById("sysoCompaTabsBar")) {
       actualizarResumenEjecutivoIA();
-      const bodyAdapt = document.getElementById("sysoTabBodyAdaptaciones");
-      if (bodyAdapt) moverHerramientasTecnicasAEstado(cardIA, bodyAdapt);
-      if (tabPanelActual === "COMPA") renderChatCompaIA();
-      if (tabPanelActual === "ADAPTACIONES") renderPestanaAutoAjusteYMentor();
+      if (tabPanelActual === "CHAT") {
+        renderChatCompaIA();
+        renderPestanaAutoAjusteYMentor();
+      }
       return;
     }
 
-    const hijosExistentes = Array.from(panel.children);
-
-    // 1. Resumen Ejecutivo 3 KPIs arriba
-    const kpiBox = document.createElement("div");
-    kpiBox.id = "sysoIaKpiResumen";
-    kpiBox.className = "syso-ia-kpi-grid";
-
-    // 2. 3 Pestañas cortas que NUNCA se cortan en 2 líneas en celular
+    // 1. ÚNICA fila superior: 3 pestañas claras con sus contadores integrados (sin recuadros extra arriba)
     const tabsBar = document.createElement("div");
     tabsBar.id = "sysoCompaTabsBar";
     tabsBar.style.cssText = "display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;margin-bottom:10px;";
     tabsBar.innerHTML = `
-      <button type="button" data-iatab="COMPA" class="btn-small" style="border:1.5px solid #2563eb;" onclick="sysoCambiarTabCentroIA('COMPA')">💬 Chat</button>
-      <button type="button" data-iatab="AUDITORIA" class="btn-small" style="border:1.5px solid var(--border);" onclick="sysoCambiarTabCentroIA('AUDITORIA')">📋 Alertas</button>
-      <button type="button" data-iatab="ADAPTACIONES" class="btn-small" style="border:1.5px solid var(--border);" onclick="sysoCambiarTabCentroIA('ADAPTACIONES')">⚙️ Estado</button>
+      <button type="button" data-iatab="PLANTA" class="btn-small" style="border:1.5px solid #2563eb;" onclick="sysoCambiarTabCentroIA('PLANTA')">🏭 Planta</button>
+      <button type="button" data-iatab="APP" class="btn-small" style="border:1.5px solid var(--border);" onclick="sysoCambiarTabCentroIA('APP')">🛠️ App</button>
+      <button type="button" data-iatab="CHAT" class="btn-small" style="border:1.5px solid var(--border);" onclick="sysoCambiarTabCentroIA('CHAT')">💬 Chat IA</button>
     `;
 
-    // Pestaña 1: Chat limpio con Compa IA
-    const bodyCompa = document.createElement("div");
-    bodyCompa.id = "sysoTabBodyCompa";
-    bodyCompa.innerHTML = `
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+    // Pestaña 1: 🏭 Planta (solo equipos, botiquines, fallas — con WhatsApp, Aviso y Copiar lista)
+    const bodyPlanta = document.createElement("div");
+    bodyPlanta.id = "sysoTabBodyPlanta";
+    bodyPlanta.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <span class="text-muted" style="font-size:12px;flex:1;min-width:170px;">Tareas de equipos y controles. Corrige aquí o pasa la lista al encargado:</span>
+        <button type="button" id="btnAnalizarTodoIAV670" class="btn-small btn-primary" style="padding:7px 12px;font-size:12px;" onclick="ejecutarCerebroIAUnificado(false)">🧠 Analizar IA</button>
+      </div>
+      <div id="sysoSlotPlantaIA"></div>
+    `;
+
+    // Pestaña 2: 🛠️ App (solo fallos técnicos/visuales + explicación clara de qué copiar para este chat)
+    const bodyApp = document.createElement("div");
+    bodyApp.id = "sysoTabBodyApp";
+    bodyApp.innerHTML = `
+      <div class="syso-ia-block" style="margin-top:0;margin-bottom:8px;">
+        <div style="font-size:12.5px;line-height:1.4;color:var(--text);margin-bottom:8px;">
+          <b>¿Cómo mejorar la app?</b> Esta IA detecta errores en los celulares, pero no edita tu GitHub sola. Cuando quieras corregir algo de esta lista, copia el reporte y pégalo en tu chat con Gemini:
+        </div>
+        <button type="button" class="btn-small btn-primary" style="width:100%;padding:9px;font-size:12.5px;" onclick="copiarReporteIAUnificado()">📋 Copiar Reporte Técnico para Gemini</button>
+      </div>
+      <div id="sysoSlotAppIA"></div>
+    `;
+
+    // Pestaña 3: 💬 Chat IA + Plegable único de Sistema y Novatos
+    const bodyChat = document.createElement("div");
+    bodyChat.id = "sysoTabBodyChat";
+    bodyChat.innerHTML = `
+      <div id="sysoCompaQuickPrompts" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
         <button type="button" class="btn-small btn-outline" style="padding:6px 10px;font-size:12px;" onclick="sysoEnviarPreguntaCompaIA('¿Cómo viene la planta hoy y qué requiere mi atención primero?')">📋 Hoy</button>
         <button type="button" class="btn-small btn-outline" style="padding:6px 10px;font-size:12px;" onclick="sysoEnviarPreguntaCompaIA('¿Cómo van los usuarios nuevos aprendiendo la app?')">🎓 Novatos</button>
         <button type="button" class="btn-small btn-outline" style="padding:6px 10px;font-size:12px;" onclick="sysoEnviarPreguntaCompaIA('¿Qué problemas de uso o diseño captaron los celulares?')">🧭 Celulares</button>
         <button type="button" class="btn-small btn-outline" style="padding:6px 10px;font-size:12px;" onclick="sysoEnviarPreguntaCompaIA('Dame 3 mejoras concretas para la app')">🚀 Mejoras</button>
       </div>
-      <div id="sysoCompaChatMessages" style="max-height:340px;overflow-y:auto;background:var(--input-bg);border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:8px;"></div>
-      <div style="display:flex;gap:6px;align-items:center;">
+      <div id="sysoCompaChatMessages" style="max-height:330px;overflow-y:auto;background:var(--input-bg);border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:8px;"></div>
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;">
         <input type="text" id="sysoCompaChatInput" placeholder="Pregúntale a tu Compa IA..." style="flex:1;padding:10px;font-size:13.5px;" onkeydown="if(event.key==='Enter') sysoEnviarPreguntaCompaIA()">
         <button type="button" id="sysoCompaChatSendBtn" class="btn-small btn-primary" style="padding:10px 14px;font-size:13px;" onclick="sysoEnviarPreguntaCompaIA()">Enviar</button>
         <button type="button" class="btn-small btn-outline" style="padding:10px 10px;font-size:13px;" title="Limpiar charla" onclick="sysoLimpiarChatCompaIA()">🧹</button>
       </div>
+      <details id="sysoDetallesSistemaYNovedades" class="syso-ia-block">
+        <summary>⚙️ Configuración, Novatos, Llave API y Velocidad</summary>
+        <div id="sysoConfigYNovedadesSlot" style="margin-top:8px;"></div>
+      </details>
     `;
 
-    // Pestaña 2: Alertas y Sensores (limpio y sin relleno)
-    const bodyAudit = document.createElement("div");
-    bodyAudit.id = "sysoTabBodyAuditoria";
-    hijosExistentes.forEach((el) => bodyAudit.appendChild(el));
-
-    // Pestaña 3: Estado, Novatos y Sistema Técnico plegado
-    const bodyAdapt = document.createElement("div");
-    bodyAdapt.id = "sysoTabBodyAdaptaciones";
+    // Contenedor oculto de respaldo para compatibilidad
+    const fallbackBox = document.createElement("div");
+    fallbackBox.id = "resultadoCerebroIAUnificado";
+    fallbackBox.className = "hidden";
 
     panel.innerHTML = "";
-    panel.appendChild(kpiBox);
     panel.appendChild(tabsBar);
-    panel.appendChild(bodyCompa);
-    panel.appendChild(bodyAudit);
-    panel.appendChild(bodyAdapt);
+    panel.appendChild(bodyPlanta);
+    panel.appendChild(bodyApp);
+    panel.appendChild(bodyChat);
+    panel.appendChild(fallbackBox);
 
-    moverHerramientasTecnicasAEstado(cardIA, bodyAdapt);
+    moverHerramientasTecnicasAChat(cardIA, bodyChat.querySelector("#sysoDetallesSistemaYNovedades"));
     actualizarResumenEjecutivoIA();
     window.sysoCambiarTabCentroIA(tabPanelActual);
   };
