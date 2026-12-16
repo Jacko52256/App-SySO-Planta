@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO UI PRO (V6.78): PALETA INDUSTRIAL SOBRIA + CÁMARA QR ARRIBA SIN CORTE
+// MÓDULO UI PRO (V6.79): PALETA SOBRIA + CÁMARA QR ARRIBA + RECORRIDO INTELIGENTE
 // =========================================================================
 (function () {
   function inyectarEstilosProfesionalesV677() {
@@ -451,12 +451,278 @@
     };
   }
 
+  // =========================================================================
+  // 3. HILO DE RECORRIDO INTELIGENTE SEGÚN NIVEL DE ACCESO (V6.79)
+  //    - 1 Sección + 1 Grupo (Inspector focalizado): directo al siguiente equipo
+  //    - Múltiples Secciones o Grupos (Admins / Multi-acceso): sin equipo
+  //      preestablecido al inicio; al elegir Sección y Grupo pregunta si desea
+  //      iniciar o continuar el recorrido.
+  // =========================================================================
+  function escHtmlUI(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function escJsUI(str) {
+    return String(str == null ? "" : str).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  }
+
+  function ordenarNatUI(a, b) {
+    return typeof sortNatural === "function"
+      ? sortNatural(a, b)
+      : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+  }
+
+  function instalarHiloRecorridoInteligenteV679() {
+    window.limpiarFiltroHiloRecorrido = function () {
+      window.filtroRutaSec = "";
+      window.filtroRutaGrp = "";
+      if (typeof window.renderPanelContinuidadRecorrido === "function") {
+        window.renderPanelContinuidadRecorrido();
+      }
+    };
+
+    window.cambiarFiltroHiloRecorrido = function (tipo, valor) {
+      if (tipo === "SEC") window.filtroRutaSec = valor || "";
+      if (tipo === "GRP") window.filtroRutaGrp = valor || "";
+      if (typeof window.renderPanelContinuidadRecorrido === "function") {
+        window.renderPanelContinuidadRecorrido();
+      }
+    };
+
+    window.renderPanelContinuidadRecorrido = function () {
+      try { if (typeof asegurarUnidadesVerificacionComunicacion === "function") asegurarUnidadesVerificacionComunicacion(); } catch (e) {}
+      const container = document.getElementById("moduloDinamico");
+      const idAct = document.getElementById("idEquipo") ? document.getElementById("idEquipo").value : "";
+      const uAct = (typeof usuarioActual !== "undefined") ? usuarioActual : null;
+      if (!container || !uAct || typeof config === "undefined" || !config) return;
+
+      if (idAct && config.equipos && config.equipos[idAct]) {
+        if (typeof mostrarCamposInferioresControl === "function") mostrarCamposInferioresControl(true);
+        return;
+      }
+      if (typeof mostrarCamposInferioresControl === "function") mostrarCamposInferioresControl(false);
+
+      const mesActual = typeof obtenerFechaHoraEstandar === "function" ? obtenerFechaHoraEstandar().mesISO : "";
+      const db = JSON.parse(localStorage.getItem(DB_KEY) || "[]");
+      const controlesMesUsuario = db.filter((r) =>
+        (typeof parsearMesDeRegistro === "function" ? parsearMesDeRegistro(r) === mesActual : true) &&
+        config.equipos && config.equipos[r.ID_Equipo] &&
+        (typeof usuarioTienePermisoEquipo === "function" ? usuarioTienePermisoEquipo(uAct, config.equipos[r.ID_Equipo]) : true)
+      );
+      const visitadosSet = new Set(controlesMesUsuario.map((r) => r.ID_Equipo));
+
+      const secsHabilitadas = (config.secciones || [])
+        .filter((s) => uAct.rol === "Admin" || !uAct.secciones || uAct.secciones.includes("Todas") || uAct.secciones.includes(s))
+        .sort(ordenarNatUI);
+
+      const grpsHabilitados = Object.keys(config.grupos || {})
+        .filter((g) => g !== "Todos" && (uAct.rol === "Admin" || !uAct.grupo || uAct.grupo.includes("Todos") || uAct.grupo.includes(g)))
+        .sort(ordenarNatUI);
+
+      const tieneMultiplesSecs = secsHabilitadas.length > 1;
+      const tieneMultiplesGrps = grpsHabilitados.length > 1;
+      const tieneMultiplesAccesos = tieneMultiplesSecs || tieneMultiplesGrps;
+
+      // Auto-asignar únicamente cuando el usuario tiene 1 sola opción en ese eje
+      if (!tieneMultiplesSecs) window.filtroRutaSec = secsHabilitadas[0] || "";
+      else if (window.filtroRutaSec && !secsHabilitadas.includes(window.filtroRutaSec)) window.filtroRutaSec = "";
+
+      if (!tieneMultiplesGrps) window.filtroRutaGrp = grpsHabilitados[0] || "";
+      else if (window.filtroRutaGrp && !grpsHabilitados.includes(window.filtroRutaGrp)) window.filtroRutaGrp = "";
+
+      const faltaElegirSec = tieneMultiplesSecs && !window.filtroRutaSec;
+      const faltaElegirGrp = tieneMultiplesGrps && !window.filtroRutaGrp;
+      const faltaCompletarSeleccion = faltaElegirSec || faltaElegirGrp;
+
+      const misEquiposFiltrados = Object.keys(config.equipos || {}).sort(ordenarNatUI).filter((id) => {
+        const eq = config.equipos[id];
+        if (!eq) return false;
+        if (typeof usuarioTienePermisoEquipo === "function" && !usuarioTienePermisoEquipo(uAct, eq)) return false;
+        if (window.filtroRutaSec && eq.seccion !== window.filtroRutaSec) return false;
+        if (window.filtroRutaGrp && eq.grupo !== window.filtroRutaGrp) return false;
+        return true;
+      });
+
+      const pendientesIds = misEquiposFiltrados.filter((id) => !visitadosSet.has(id));
+      const totalFiltro = misEquiposFiltrados.length;
+      const hechosFiltro = totalFiltro - pendientesIds.length;
+      const pctMes = totalFiltro > 0 ? Math.min(100, Math.round((hechosFiltro / totalFiltro) * 100)) : 0;
+
+      // Calcular el siguiente sugerido dentro del filtro elegido
+      const controlesEnFiltro = controlesMesUsuario.filter((r) => {
+        if (window.filtroRutaSec && r.Seccion !== window.filtroRutaSec) return false;
+        if (window.filtroRutaGrp && r.Grupo !== window.filtroRutaGrp) return false;
+        return true;
+      });
+      const ultimoReg = controlesEnFiltro.length > 0 ? controlesEnFiltro[controlesEnFiltro.length - 1] : null;
+
+      let siguienteSugeridoId = pendientesIds[0] || null;
+      if (ultimoReg && pendientesIds.length > 0) {
+        const pendMismaSecGrp = pendientesIds.filter((id) => {
+          const e = config.equipos[id];
+          return e && e.seccion === ultimoReg.Seccion && e.grupo === ultimoReg.Grupo;
+        });
+        if (pendMismaSecGrp.length > 0) {
+          const posteriores = pendMismaSecGrp.filter((id) => ordenarNatUI(id, ultimoReg.ID_Equipo) > 0);
+          siguienteSugeridoId = posteriores.length > 0 ? posteriores[0] : pendMismaSecGrp[0];
+        }
+      }
+
+      // Selectores claros (solo se muestran si el usuario tiene múltiples accesos)
+      let selectoresHTML = "";
+      if (tieneMultiplesAccesos) {
+        let colSecHtml = "";
+        if (tieneMultiplesSecs) {
+          const optsSec = `<option value="">-- Elegir Sección (${secsHabilitadas.length}) --</option>` + secsHabilitadas.map((s) => {
+            const pendS = Object.keys(config.equipos || {}).filter((k) => {
+              const e = config.equipos[k];
+              return e && e.seccion === s &&
+                (!window.filtroRutaGrp || e.grupo === window.filtroRutaGrp) &&
+                !visitadosSet.has(k) &&
+                (typeof usuarioTienePermisoEquipo === "function" ? usuarioTienePermisoEquipo(uAct, e) : true);
+            }).length;
+            return `<option value="${escHtmlUI(s)}" ${window.filtroRutaSec === s ? "selected" : ""}>📍 ${escHtmlUI(s)} (${pendS} pend.)</option>`;
+          }).join("");
+          colSecHtml = `
+            <div>
+              <label style="font-size:12px; margin-bottom:4px;">1° Seleccionar Sección:</label>
+              <select onchange="cambiarFiltroHiloRecorrido('SEC', this.value)" style="padding:9px 10px; font-size:13.5px;">${optsSec}</select>
+            </div>`;
+        }
+
+        let colGrpHtml = "";
+        if (tieneMultiplesGrps) {
+          const optsGrp = `<option value="">-- Elegir Grupo (${grpsHabilitados.length}) --</option>` + grpsHabilitados.map((g) => {
+            const pendG = Object.keys(config.equipos || {}).filter((k) => {
+              const e = config.equipos[k];
+              return e && e.grupo === g &&
+                (!window.filtroRutaSec || e.seccion === window.filtroRutaSec) &&
+                !visitadosSet.has(k) &&
+                (typeof usuarioTienePermisoEquipo === "function" ? usuarioTienePermisoEquipo(uAct, e) : true);
+            }).length;
+            return `<option value="${escHtmlUI(g)}" ${window.filtroRutaGrp === g ? "selected" : ""}>🔧 ${escHtmlUI(g)} (${pendG} pend.)</option>`;
+          }).join("");
+          colGrpHtml = `
+            <div>
+              <label style="font-size:12px; margin-bottom:4px;">${tieneMultiplesSecs ? "2°" : "1°"} Seleccionar Grupo:</label>
+              <select onchange="cambiarFiltroHiloRecorrido('GRP', this.value)" style="padding:9px 10px; font-size:13.5px;">${optsGrp}</select>
+            </div>`;
+        }
+
+        selectoresHTML = `<div class="grid-selectores-ruta">${colSecHtml}${colGrpHtml}</div>`;
+      }
+
+      const tituloAmbito = (window.filtroRutaSec || window.filtroRutaGrp)
+        ? `${window.filtroRutaSec || "Todas"} • ${window.filtroRutaGrp || "Todos"}`
+        : "Planta Completa";
+
+      let cuerpoSugerenciaHTML = "";
+
+      if (faltaCompletarSeleccion) {
+        // Estado limpio inicial para Admins / usuarios multi-acceso: SIN equipo preestablecido
+        const mensajePaso = (faltaElegirSec && faltaElegirGrp)
+          ? "Selecciona una <b>Sección</b> y un <b>Grupo</b> arriba para iniciar o continuar un recorrido, o escanea directamente cualquier QR:"
+          : (faltaElegirSec
+              ? `Ya elegiste <b>${escHtmlUI(window.filtroRutaGrp)}</b>. Selecciona ahora la <b>Sección</b> para ver los equipos pendientes, o escanea un QR:`
+              : `Ya elegiste <b>${escHtmlUI(window.filtroRutaSec)}</b>. Selecciona ahora el <b>Grupo</b> para ver el recorrido, o escanea un QR:`);
+
+        cuerpoSugerenciaHTML = `
+          <div style="background:var(--card-bg); border:1px solid var(--border); border-radius:9px; padding:12px;">
+            <div style="font-weight:bold; color:var(--text); font-size:13.5px; margin-bottom:5px;">🧭 ¿Dónde deseas controlar hoy?</div>
+            <p class="text-muted" style="font-size:12.5px; line-height:1.4; margin-bottom:10px;">${mensajePaso}</p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" style="margin:0; padding:11px; font-size:13.5px; flex:1.2; min-width:135px;" onclick="activarQR()">📷 Escanear QR</button>
+              <button type="button" class="btn btn-outline" style="margin:0; padding:11px; font-size:13px; flex:1; min-width:125px;" onclick="abrirListaEnSectorActual()">⌨️ Lista (${pendientesIds.length})</button>
+            </div>
+          </div>`;
+      } else if (totalFiltro === 0) {
+        cuerpoSugerenciaHTML = `
+          <div class="alert-warning" style="margin-bottom:0; font-size:13px;">
+            No hay equipos o unidades registradas en <b>${escHtmlUI(tituloAmbito)}</b>.
+            ${tieneMultiplesAccesos ? `<div style="margin-top:8px;"><button type="button" class="btn-small btn-outline" onclick="limpiarFiltroHiloRecorrido()">🔄 Elegir otro sector</button></div>` : ""}
+          </div>`;
+      } else if (pendientesIds.length === 0) {
+        cuerpoSugerenciaHTML = `
+          <div style="border:1.5px solid var(--success); border-radius:9px; padding:12px; background:var(--card-bg); text-align:center;">
+            <div style="font-size:14.5px; font-weight:bold; color:var(--success);">🎉 ¡Sector Completado (${hechosFiltro}/${totalFiltro})!</div>
+            <p class="text-muted" style="font-size:12px; margin-top:4px;">Todos los controles de <b>${escHtmlUI(tituloAmbito)}</b> ya fueron verificados este mes.</p>
+            ${tieneMultiplesAccesos ? `<button type="button" class="btn-small btn-outline" style="margin-top:8px; padding:7px 12px;" onclick="limpiarFiltroHiloRecorrido()">🔄 Cambiar Sección / Grupo</button>` : ""}
+          </div>`;
+      } else {
+        const eqSig = config.equipos[siguienteSugeridoId];
+        const esVirtual = typeof esEquipoVirtualComunicacion === "function" && esEquipoVirtualComunicacion(siguienteSugeridoId);
+        const idEsc = escJsUI(siguienteSugeridoId);
+
+        // Para usuarios multi-acceso, preguntar explícitamente si desea continuar/iniciar el recorrido en el sector elegido
+        const encabezadoAccion = tieneMultiplesAccesos
+          ? (hechosFiltro > 0
+              ? `🧭 ¿Desea continuar el recorrido en ${escHtmlUI(tituloAmbito)}?`
+              : `🧭 ¿Desea iniciar el recorrido en ${escHtmlUI(tituloAmbito)}?`)
+          : `⏭️ Siguiente ${esVirtual ? "Verificación de Comunicación" : "Equipo Pendiente"}:`;
+
+        const txtBtnPrincipal = tieneMultiplesAccesos
+          ? (hechosFiltro > 0
+              ? (esVirtual ? "▶️ Sí, continuar verificación" : `▶️ Sí, continuar con ${escHtmlUI(siguienteSugeridoId)}`)
+              : (esVirtual ? "▶️ Sí, iniciar verificación" : `▶️ Sí, iniciar con ${escHtmlUI(siguienteSugeridoId)}`))
+          : (esVirtual ? "▶️ Iniciar Verificación" : `▶️ Cargar ${escHtmlUI(siguienteSugeridoId)}`);
+
+        const btnCambiarSector = tieneMultiplesAccesos
+          ? `<button type="button" class="btn-small btn-outline" style="padding:5px 9px; font-size:11.5px;" onclick="limpiarFiltroHiloRecorrido()">🔄 Cambiar</button>`
+          : "";
+
+        cuerpoSugerenciaHTML = `
+          <div style="background:var(--card-bg); border:1px solid var(--border); border-radius:9px; padding:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+              <span style="font-size:12px; font-weight:bold; color:var(--primary);">${encabezadoAccion}</span>
+              ${btnCambiarSector}
+            </div>
+            <div style="font-size:16px; font-weight:bold; color:var(--text); margin-top:2px;">
+              ${escHtmlUI(siguienteSugeridoId)} — ${escHtmlUI(eqSig.seccion)} <small class="text-muted">(${escHtmlUI(eqSig.grupo)})</small>
+            </div>
+            <div style="font-size:12.5px; color:var(--text-muted); margin-top:3px;">
+              📍 ${escHtmlUI(eqSig.ubicacion || "Sin ubicación")} | ${escHtmlUI(eqSig.tipo || "")}
+            </div>
+            <div style="display:flex; gap:8px; margin-top:11px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-success" style="margin:0; padding:11px; font-size:13.5px; flex:1.6; min-width:170px;" onclick="esCargaManual=false; procesarEscaneo('${idEsc}'); actualizarEstadoRequisitoFoto();">${txtBtnPrincipal}</button>
+              ${!esVirtual ? `<button type="button" class="btn btn-primary" style="margin:0; padding:11px; font-size:13px; flex:1.1; min-width:125px;" onclick="activarQR()">📷 Escanear QR</button>` : ""}
+              <button type="button" class="btn btn-outline" style="margin:0; padding:11px; font-size:12.5px; flex:0.9; min-width:110px;" onclick="abrirListaEnSectorActual()">⌨️ Lista (${pendientesIds.length})</button>
+            </div>
+          </div>`;
+      }
+
+      container.innerHTML = `
+        <div style="border:1.5px solid var(--border); border-radius:10px; padding:12px; background:var(--input-bg); margin-bottom:4px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
+            <span style="font-size:13px; font-weight:bold; color:var(--text);">🧭 Hilo de Recorrido (${escHtmlUI(mesActual)}) — ${escHtmlUI(tituloAmbito)}</span>
+            <span style="font-size:12px; font-weight:bold; color:var(--text-muted);">${hechosFiltro} / ${totalFiltro} (${pctMes}%)</span>
+          </div>
+          <div class="progress-bar-container" style="height:8px; margin-bottom:10px;">
+            <div class="progress-bar-fill" style="width:${pctMes}%;"></div>
+          </div>
+          ${selectoresHTML}
+          ${cuerpoSugerenciaHTML}
+        </div>
+      `;
+    };
+  }
+
   function iniciarUIProV677() {
     inyectarEstilosProfesionalesV677();
     actualizarCamaraQRArribaV677();
+    instalarHiloRecorridoInteligenteV679();
     // Eliminar cualquier banner morado viejo si quedó en el DOM
     const oldBar = document.getElementById("bannerAlertaIAAutonoma");
     if (oldBar) oldBar.remove();
+    // Si la pestaña Control ya está visible con sesión activa, refrescar de inmediato
+    const vCtrl = document.getElementById("view-control");
+    if (vCtrl && vCtrl.classList.contains("active") && typeof window.renderPanelContinuidadRecorrido === "function") {
+      window.renderPanelContinuidadRecorrido();
+    }
   }
 
   if (document.readyState === "loading") {
