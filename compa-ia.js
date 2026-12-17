@@ -1,5 +1,5 @@
 // =========================================================================
-// MÓDULO COMPA IA (V6.78): 3 PESTAÑAS CLARAS (PLANTA / APP / CHAT IA) + FIXES +
+// MÓDULO COMPA IA (V6.80): COMPATIBLE PANTALLA COMPLETA MÓVIL + 3 PESTAÑAS IA +
 // MENTOR IA PARA NUEVOS USUARIOS + SISTEMA NERVIOSO UX (5 SENTIDOS)
 // =========================================================================
 (function () {
@@ -197,21 +197,23 @@
     let css = "";
 
     if (activarCompacto) {
-      // Reduce solo relleno externo de tarjetas/listas sin tocar jamás el tamaño táctil de botones
+      // Reduce solo espaciado vertical sin agregar márgenes laterales en celular ni achicar botones
       css += `
-        .card { padding: 10px 12px !important; margin: 7px 8px !important; }
         .form-group { margin-bottom: 8px !important; }
-        .chart-card { padding: 8px 10px !important; margin-bottom: 8px !important; }
+        .chart-card { padding-top: 8px !important; padding-bottom: 8px !important; margin-bottom: 8px !important; }
+        @media (max-width: 767px) {
+          .card { padding-top: 10px !important; padding-bottom: 10px !important; margin-top: 5px !important; margin-bottom: 5px !important; }
+        }
       `;
     }
 
     if (activarTactil) {
       css += `
         @media (max-width: 560px) {
-          .btn-small { min-height: 36px !important; padding: 8px 11px !important; font-size: 12.5px !important; }
+          .btn-small { min-height: 38px !important; }
           .action-btns { gap: 8px !important; }
-          select, input[type="text"], input[type="number"], input[type="month"], input[type="date"] { min-height: 42px !important; }
-          .accordion-header, .sub-grupo-header { min-height: 44px !important; }
+          select, input[type="text"], input[type="number"], input[type="month"], input[type="date"] { min-height: 46px !important; }
+          .accordion-header, .sub-grupo-header { min-height: 46px !important; }
         }
       `;
     }
@@ -827,7 +829,7 @@
     return {
       identidad: {
         nombre: "Compa IA de Gestión SySO",
-        version: window.SYSO_APP_VERSION || "V6.78",
+        version: window.SYSO_APP_VERSION || "V6.80",
         build: window.SYSO_APP_BUILD || "675",
         modoAdaptacion: "100% Automático por dispositivo (sin botones manuales ni conflictos) + Mentor IA graduable para usuarios nuevos",
         dispositivoActual: `${window.innerWidth}x${window.innerHeight}px | ${document.body.classList.contains("dark-mode") ? "Modo Noche" : "Modo Día"}`
@@ -1016,7 +1018,7 @@
       return;
     }
     if (ac.tipo === "ORDEN_MEJORA") {
-      const txt = `=== ORDEN DE MEJORA TÉCNICA PROPUESTA POR COMPA IA (${window.SYSO_APP_VERSION || "V6.78"}) ===\nFecha: ${new Date().toLocaleString()}\n\n${ac.valor || ultimaOrdenMejoraTexto || ""}`;
+      const txt = `=== ORDEN DE MEJORA TÉCNICA PROPUESTA POR COMPA IA (${window.SYSO_APP_VERSION || "V6.80"}) ===\nFecha: ${new Date().toLocaleString()}\n\n${ac.valor || ultimaOrdenMejoraTexto || ""}`;
       if (navigator.clipboard) {
         navigator.clipboard.writeText(txt)
           .then(() => typeof mostrarToastGuardado === "function" && mostrarToastGuardado("📋 Orden de mejora copiada — lista para pegar en Gemini"))

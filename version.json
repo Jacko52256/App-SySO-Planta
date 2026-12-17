@@ -1,7 +1,7 @@
 {
-  "version": "V6.79",
-  "build": "679",
-  "updatedAt": "2026-12-16",
+  "version": "V6.80",
+  "build": "680",
+  "updatedAt": "2026-12-17",
   "modules": [
     "ui-pro.js",
     "fcm-sos.js",

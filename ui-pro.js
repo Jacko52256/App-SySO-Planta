@@ -1,12 +1,12 @@
 // =========================================================================
-// MÓDULO UI PRO (V6.79): PALETA SOBRIA + CÁMARA QR ARRIBA + RECORRIDO INTELIGENTE
+// MÓDULO UI PRO (V6.80): PANTALLA COMPLETA MÓVIL + PALETA SOBRIA + QR ARRIBA + RECORRIDO
 // =========================================================================
 (function () {
   function inyectarEstilosProfesionalesV677() {
-    let tag = document.getElementById("sysoThemeProV678");
+    let tag = document.getElementById("sysoThemeProV680");
     if (!tag) {
       tag = document.createElement("style");
-      tag.id = "sysoThemeProV678";
+      tag.id = "sysoThemeProV680";
       document.head.appendChild(tag);
     }
 
@@ -373,6 +373,216 @@
         color: var(--info-text);
         border-color: rgba(56, 189, 248, 0.35);
       }
+
+      /* Clases base para Hilo de Recorrido (en PC mantiene su marco espacioso intacto) */
+      .syso-ruta-box {
+        border: 1.5px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        background: var(--input-bg);
+        margin-bottom: 4px;
+      }
+      .syso-ruta-inner {
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 12px;
+      }
+      .syso-ruta-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      /* === 5. PANTALLA COMPLETA EN CELULAR (SIN BORDES VACÍOS LATERALES — PC INTACTO) === */
+      @media (max-width: 767px) {
+        html, body {
+          overflow-x: hidden !important;
+          max-width: 100vw !important;
+        }
+        .app-shell {
+          width: 100% !important;
+          max-width: 100% !important;
+          padding: 0 !important;
+          margin: 0 !important;
+        }
+        .header {
+          padding: 10px 10px !important;
+          border-radius: 0 !important;
+          gap: 6px !important;
+        }
+        .header-left h2 {
+          font-size: 18px !important;
+        }
+
+        /* Tarjetas de borde a borde (estilo app nativa, recupera +24px a +70px de ancho útil) */
+        .card {
+          margin: 6px 0 !important;
+          padding: 12px 10px !important;
+          border-radius: 0 !important;
+          border-left: none !important;
+          border-right: none !important;
+          width: 100% !important;
+          max-width: 100% !important;
+        }
+        .card-top-bar {
+          margin-bottom: 10px !important;
+        }
+        .card-top-bar h3, .card > h3 {
+          font-size: 17px !important;
+        }
+
+        /* Eliminar cajas anidadas dentro de Control (adiós doble/triple borde) */
+        .syso-ruta-box {
+          border: none !important;
+          border-radius: 0 !important;
+          background: transparent !important;
+          padding: 2px 0 !important;
+          margin-bottom: 0 !important;
+        }
+        .syso-ruta-inner {
+          padding: 11px 10px !important;
+          border-radius: 8px !important;
+        }
+        .grid-selectores-ruta {
+          gap: 10px !important;
+          margin-bottom: 12px !important;
+          padding-bottom: 12px !important;
+        }
+
+        /* Historial y gráficos más amplios sin encierro lateral */
+        .chart-card {
+          padding: 10px 8px !important;
+          margin-bottom: 10px !important;
+          border-radius: 8px !important;
+        }
+        .chart-row {
+          padding: 9px 9px !important;
+          font-size: 13px !important;
+        }
+        .kpi-grid {
+          gap: 6px !important;
+          margin-bottom: 10px !important;
+        }
+        .kpi-box {
+          padding: 10px 4px !important;
+        }
+        .kpi-num {
+          font-size: 22px !important;
+        }
+        .kpi-lbl {
+          font-size: 12px !important;
+        }
+
+        /* Acordeones y listas ocupando todo el ancho disponible */
+        .accordion {
+          margin-bottom: 8px !important;
+          border-radius: 8px !important;
+        }
+        .accordion-header {
+          padding: 12px 10px !important;
+          font-size: 14px !important;
+        }
+        .accordion-content {
+          padding: 10px 8px !important;
+        }
+        .sub-grupo-header {
+          margin: 4px 2px !important;
+          padding: 10px 10px !important;
+          font-size: 13.5px !important;
+        }
+        .sub-accordion-content {
+          padding: 0 2px !important;
+        }
+        .list-item {
+          padding: 10px 4px !important;
+        }
+
+        /* Centro IA espacioso en celular */
+        #cardCreatorIA .accordion-content {
+          padding: 10px 8px !important;
+        }
+        .syso-ia-block {
+          padding: 10px 9px !important;
+        }
+
+        /* Modales amplios en celular sin desperdiciar bordes */
+        .modal-overlay {
+          padding: 6px !important;
+        }
+        .modal-content {
+          padding: 14px 12px !important;
+          border-radius: 10px !important;
+          max-width: 100% !important;
+        }
+
+        /* Tipografía y botones cómodos para tocar con el dedo */
+        label {
+          font-size: 13.5px !important;
+        }
+        input[type="text"], input[type="number"], input[type="password"],
+        input[type="month"], input[type="date"], select, textarea {
+          font-size: 15px !important;
+          padding: 11px 10px !important;
+          min-height: 44px;
+        }
+        .btn {
+          padding: 13px 10px !important;
+          font-size: 15px !important;
+          min-height: 46px;
+        }
+        .btn-small {
+          padding: 8px 10px !important;
+          font-size: 12.5px !important;
+          min-height: 36px;
+        }
+        .tab-bar {
+          padding: 7px 2px !important;
+        }
+        .tab-btn {
+          font-size: 12px !important;
+        }
+      }
+
+      /* === 6. BLINDAJE ANTI-DESBORDE PARA TELÉFONOS MUY ANGOSTOS (<= 375px) === */
+      @media (max-width: 375px) {
+        .header {
+          padding: 8px 7px !important;
+        }
+        .header-left h2 {
+          font-size: 16.5px !important;
+        }
+        #btnAvisosHeader, .btn-help-header, .btn-sos-header {
+          padding: 5px 7px !important;
+          font-size: 10.5px !important;
+        }
+        .card {
+          padding: 10px 7px !important;
+        }
+        .syso-ruta-inner {
+          padding: 10px 8px !important;
+        }
+        .btn {
+          font-size: 14px !important;
+          padding: 11px 8px !important;
+          min-height: 42px;
+        }
+        .btn-small {
+          padding: 7px 8px !important;
+          font-size: 11.5px !important;
+          min-height: 34px;
+        }
+        #sysoCompaTabsBar button {
+          font-size: 11.5px !important;
+          padding: 8px 4px !important;
+        }
+      }
+      @media (max-width: 330px) {
+        .syso-ruta-actions {
+          grid-template-columns: 1fr !important;
+        }
+      }
     `;
   }
 
@@ -632,12 +842,12 @@
               : `Ya elegiste <b>${escHtmlUI(window.filtroRutaSec)}</b>. Selecciona ahora el <b>Grupo</b> para ver el recorrido, o escanea un QR:`);
 
         cuerpoSugerenciaHTML = `
-          <div style="background:var(--card-bg); border:1px solid var(--border); border-radius:9px; padding:12px;">
-            <div style="font-weight:bold; color:var(--text); font-size:13.5px; margin-bottom:5px;">🧭 ¿Dónde deseas controlar hoy?</div>
-            <p class="text-muted" style="font-size:12.5px; line-height:1.4; margin-bottom:10px;">${mensajePaso}</p>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary" style="margin:0; padding:11px; font-size:13.5px; flex:1.2; min-width:135px;" onclick="activarQR()">📷 Escanear QR</button>
-              <button type="button" class="btn btn-outline" style="margin:0; padding:11px; font-size:13px; flex:1; min-width:125px;" onclick="abrirListaEnSectorActual()">⌨️ Lista (${pendientesIds.length})</button>
+          <div class="syso-ruta-inner">
+            <div style="font-weight:bold; color:var(--text); font-size:14.5px; margin-bottom:5px;">🧭 ¿Dónde deseas controlar hoy?</div>
+            <p class="text-muted" style="font-size:13px; line-height:1.45; margin-bottom:4px;">${mensajePaso}</p>
+            <div class="syso-ruta-actions">
+              <button type="button" class="btn btn-primary" style="margin:0;" onclick="activarQR()">📷 Escanear QR</button>
+              <button type="button" class="btn btn-outline" style="margin:0;" onclick="abrirListaEnSectorActual()">⌨️ Lista (${pendientesIds.length})</button>
             </div>
           </div>`;
       } else if (totalFiltro === 0) {
@@ -676,30 +886,32 @@
           : "";
 
         cuerpoSugerenciaHTML = `
-          <div style="background:var(--card-bg); border:1px solid var(--border); border-radius:9px; padding:12px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
-              <span style="font-size:12px; font-weight:bold; color:var(--primary);">${encabezadoAccion}</span>
+          <div class="syso-ruta-inner">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:5px;">
+              <span style="font-size:13px; font-weight:bold; color:var(--primary);">${encabezadoAccion}</span>
               ${btnCambiarSector}
             </div>
-            <div style="font-size:16px; font-weight:bold; color:var(--text); margin-top:2px;">
+            <div style="font-size:16.5px; font-weight:bold; color:var(--text); margin-top:2px;">
               ${escHtmlUI(siguienteSugeridoId)} — ${escHtmlUI(eqSig.seccion)} <small class="text-muted">(${escHtmlUI(eqSig.grupo)})</small>
             </div>
-            <div style="font-size:12.5px; color:var(--text-muted); margin-top:3px;">
+            <div style="font-size:13px; color:var(--text-muted); margin-top:4px;">
               📍 ${escHtmlUI(eqSig.ubicacion || "Sin ubicación")} | ${escHtmlUI(eqSig.tipo || "")}
             </div>
-            <div style="display:flex; gap:8px; margin-top:11px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-success" style="margin:0; padding:11px; font-size:13.5px; flex:1.6; min-width:170px;" onclick="esCargaManual=false; procesarEscaneo('${idEsc}'); actualizarEstadoRequisitoFoto();">${txtBtnPrincipal}</button>
-              ${!esVirtual ? `<button type="button" class="btn btn-primary" style="margin:0; padding:11px; font-size:13px; flex:1.1; min-width:125px;" onclick="activarQR()">📷 Escanear QR</button>` : ""}
-              <button type="button" class="btn btn-outline" style="margin:0; padding:11px; font-size:12.5px; flex:0.9; min-width:110px;" onclick="abrirListaEnSectorActual()">⌨️ Lista (${pendientesIds.length})</button>
+            <div style="margin-top:11px;">
+              <button type="button" class="btn btn-success" style="margin:0 0 8px 0;" onclick="esCargaManual=false; procesarEscaneo('${idEsc}'); actualizarEstadoRequisitoFoto();">${txtBtnPrincipal}</button>
+              <div class="syso-ruta-actions" style="margin-top:0; ${esVirtual ? "grid-template-columns:1fr;" : ""}">
+                ${!esVirtual ? `<button type="button" class="btn btn-primary" style="margin:0;" onclick="activarQR()">📷 Escanear QR</button>` : ""}
+                <button type="button" class="btn btn-outline" style="margin:0;" onclick="abrirListaEnSectorActual()">⌨️ Lista (${pendientesIds.length})</button>
+              </div>
             </div>
           </div>`;
       }
 
       container.innerHTML = `
-        <div style="border:1.5px solid var(--border); border-radius:10px; padding:12px; background:var(--input-bg); margin-bottom:4px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
-            <span style="font-size:13px; font-weight:bold; color:var(--text);">🧭 Hilo de Recorrido (${escHtmlUI(mesActual)}) — ${escHtmlUI(tituloAmbito)}</span>
-            <span style="font-size:12px; font-weight:bold; color:var(--text-muted);">${hechosFiltro} / ${totalFiltro} (${pctMes}%)</span>
+        <div class="syso-ruta-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+            <span style="font-size:14px; font-weight:bold; color:var(--text);">🧭 Hilo de Recorrido (${escHtmlUI(mesActual)}) — ${escHtmlUI(tituloAmbito)}</span>
+            <span style="font-size:13px; font-weight:bold; color:var(--text-muted);">${hechosFiltro} / ${totalFiltro} (${pctMes}%)</span>
           </div>
           <div class="progress-bar-container" style="height:8px; margin-bottom:10px;">
             <div class="progress-bar-fill" style="width:${pctMes}%;"></div>
